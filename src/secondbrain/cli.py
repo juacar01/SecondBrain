@@ -44,6 +44,12 @@ def setup() -> Config:
 
 def serve(config: Config) -> None:
     # importaciones aqui: los comandos de consulta no deben cargar el servidor
+    owner = client.port_owner(config.port)
+    if owner == "secondbrain":
+        raise SystemExit(f"SecondBrain ya esta arrancado en {config.url}")
+    if owner == "otro":
+        raise SystemExit(client.occupied_message(config.port))
+
     import truststore
     import uvicorn
 

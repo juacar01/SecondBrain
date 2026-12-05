@@ -4,6 +4,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
@@ -54,6 +56,34 @@ def test_comandos(service, tmp_path):
     outside = run(service, tmp_path, "sync")
     assert outside.returncode == 1 and "init" in outside.stderr
     assert "vault" in ok(service, root, "init", "--vault") and (root / ".SecondBrain").is_dir()
+
+
+class OtherApp(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b"<h1>Otra aplicacion</h1>"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    do_POST = do_GET
+
+    def log_message(self, *args):
+        pass
+
+
+def test_puerto_ocupado_por_otro_programa(tmp_path):
+    service = Server(tmp_path)  # sin arrancar: su puerto lo ocupa otra aplicacion
+    other = HTTPServer(("127.0.0.1", service.port), OtherApp)
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+    try:
+        for args in (("query", "x"), ("serve",)):
+            result = run(service, tmp_path, *args)
+            assert result.returncode != 0 and "otro programa" in result.stderr
+            assert "Traceback" not in result.stderr
+    finally:
+        other.shutdown()
+        other.server_close()
 
 
 def test_sin_servicio_y_sin_argumentos(tmp_path):

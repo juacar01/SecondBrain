@@ -55,6 +55,8 @@ Con el servicio arrancado, desde la carpeta de un proyecto:
 | `secondbrain backup [archivo]` | Guarda todo el cerebro en un zip |
 | `secondbrain restore copia.zip` | Lo restaura en un cerebro vacío |
 | `secondbrain skill` | Instala `/secondbrain` en Claude Code |
+| `secondbrain hook install` | Hooks de git que sincronizan solos (`status`, `uninstall`) |
+| `secondbrain watch` | Vigila la carpeta y sincroniza al cambiar |
 
 Admiten `--project nombre` y `--json`. No gastan tokens.
 
@@ -65,6 +67,16 @@ En Windows, para usarlos desde cualquier carpeta añade al `PATH` la carpeta `bi
 
 En Claude Code, `/secondbrain query ...` (y `sync`, `path`, `explain`) hace que la IA redacte la
 respuesta; eso sí gasta tokens.
+
+## Mantenerlo al día
+
+Como en graphify, nada se sincroniza solo hasta que lo activas. `secondbrain hook install`, dentro de un repositorio,
+hace que tras cada commit, cambio de rama, merge o rebase se actualice el grafo en segundo plano. Se añade a los hooks
+que ya tengas y nunca hace fallar a git; si el servicio está parado, no hace nada. `secondbrain projects` muestra la
+última sincronización automática y su error si lo hubo. `SECONDBRAIN_SKIP_HOOK=1` lo salta una vez.
+
+Para ver los cambios sin esperar a un commit, `secondbrain watch` vigila la carpeta mientras la terminal siga
+abierta y sincroniza tras 3 segundos sin cambios (ignora lo que git ignora, salvo las notas).
 
 ## Cambiar de PC
 

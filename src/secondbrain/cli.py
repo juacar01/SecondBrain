@@ -104,7 +104,11 @@ def build_parser() -> argparse.ArgumentParser:
     init = add("init", "registra la carpeta actual como proyecto")
     init.add_argument("--name", default="", help="nombre del proyecto")
     init.add_argument("--vault", action="store_true", help="crea ademas el vault en .SecondBrain/")
-    add("sync", "extrae e indexa lo que cambio", project=True)
+    sync = add("sync", "extrae e indexa lo que cambio", project=True)
+    sync.add_argument("--background", action="store_true", help="lo encarga y no espera")
+    add("watch", "vigila el proyecto y sincroniza al cambiar", project=True, output=False)
+    hook = add("hook", "hooks de git que sincronizan solos", project=True, output=False)
+    hook.add_argument("action", choices=["install", "uninstall", "status"])
     query = add("query", "busca por palabras y significado", project=True)
     query.add_argument("query", help="que buscar")
     query.add_argument("--all", action="store_true", help="en todos los proyectos")
@@ -146,7 +150,8 @@ def main(argv: list[str] | None = None) -> None:
         serve(config)
     else:
         try:
-            print(client.run(config, args.command, args))
+            if text := client.run(config, args.command, args):
+                print(text)
         except client.CommandError as exc:
             print(exc, file=sys.stderr)
             raise SystemExit(exc.code) from exc

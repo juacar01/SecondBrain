@@ -30,6 +30,8 @@ lo arranque con `start.bat`. No lo sustituyas inventando resultados.
 | `path A B` | `find_symbols`, `shortest_path` | `path A B` |
 | `explain X` | `find_symbols`, `get_node`, `get_neighbors` | `explain X` |
 
+Con `hook install` o `watch` el grafo se actualiza solo (`projects` muestra la ultima vez). Instalalos solo si el usuario lo pide.
+
 Si un nombre es ambiguo (codigo 4), muestra los candidatos y repite con el id elegido.
 
 ## Como responder

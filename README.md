@@ -35,7 +35,9 @@ La extracción usa [graphify](https://pypi.org/project/graphifyy/), no gasta tok
 - Respeta `.gitignore` y `.graphifyignore`.
 - No indexa ni lee carpetas o archivos que parezcan sensibles (claves, licencias, certificados, `.env`).
   Es un filtro por nombre: no detecta secretos escritos dentro del código.
-- No indexa archivos `.json` ni de más de 2 MB.
+- Los `.json` de datos (presets, manifiestos...) dan un nodo por archivo, con sus valores, y se relacionan
+  entre sí cuando uno cita la ruta de otro. No se guardan los valores de claves como `token` o `password`.
+- No indexa archivos de más de 2 MB.
 - Al volver a sincronizar se conserva lo aportado por las IA.
 
 ## Problema conocido: `peer unexpectedly closed connection`

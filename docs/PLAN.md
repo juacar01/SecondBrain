@@ -163,7 +163,7 @@ Cada fase termina cuando se cumple su criterio. No se empieza la siguiente sin �
 3. Muestra qué va a descargar y crear, pide confirmación y lo instala.
 4. Prueba la conexión y entrega la configuración MCP para cada cliente.
 
-**Copia de seguridad:** un archivo con formato propio, independiente del almacén, con proyectos, nodos, relaciones, fragmentos, notas y backlog (copiados de los vaults), originales y configuración.
+**Copia de seguridad:** un zip independiente del almacén, con proyectos, nodos, relaciones, notas y backlog (copiados de los vaults) y aportes. Los originales ingeridos se añadirán cuando exista la ingesta; la configuración no se copia (la pide el configurador).
 - Restaurable en cualquiera de los dos modos; es también la forma de cambiar de uno a otro.
 - Sirve para llevar todos los proyectos de una vez. Un solo proyecto se recupera además desde sus propios archivos.
 - No incluye modelos ni contenedores (se vuelven a descargar) ni claves o contraseñas.
@@ -188,7 +188,7 @@ Cada fase termina cuando se cumple su criterio. No se empieza la siguiente sin �
 - **Hecho cuando:** dos clientes conectados a la vez crean un proyecto, añaden nodos y relaciones y los encuentran, sin errores de bloqueo, y los datos siguen ahí tras reiniciar.
 
 ### Fase 2. Extracción, notas y búsqueda
-- Estado: hechos la extracción de código (`sync_project`), el indexado del vault, las notas, el backlog, `aportes.jsonl` y la búsqueda por significado. Pendiente: sincronización automática, copia de seguridad y comandos.
+- Estado: hechos la extracción de código (`sync_project`), el indexado del vault, las notas, el backlog, `aportes.jsonl` la búsqueda por significado, los comandos de terminal y la copia de seguridad. Pendiente: skill, sincronización automática, copia de seguridad y comandos.
 - Adaptador de graphify (`extract`) a nuestro esquema, conservando la confianza. Se fija la versión, porque su API interna puede cambiar.
 - Primero verificar con un proyecto grande en C++ y TypeScript que la salida sirve.
 - Exclusiones por proyecto: código de terceros, `node_modules`, compilados, worktrees.

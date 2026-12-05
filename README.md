@@ -52,6 +52,8 @@ Con el servicio arrancado, desde la carpeta de un proyecto:
 | `secondbrain path A B` | Camino entre dos elementos |
 | `secondbrain explain X` | Qué es y con qué se relaciona |
 | `secondbrain projects` | Lista los proyectos |
+| `secondbrain backup [archivo]` | Guarda todo el cerebro en un zip |
+| `secondbrain restore copia.zip` | Lo restaura en un cerebro vacío |
 
 Admiten `--project nombre` y `--json`. No gastan tokens.
 
@@ -59,6 +61,16 @@ Si otro programa usa el puerto 8765, SecondBrain lo avisa: cámbialo con `start.
 
 En Windows, para usarlos desde cualquier carpeta añade al `PATH` la carpeta `bin` del repositorio
 (después de haber arrancado una vez con `start.bat`). En otros sistemas, `uv run secondbrain ...` desde el repositorio.
+
+## Cambiar de PC
+
+1. En el PC viejo: `secondbrain backup` (se guarda en `data/backups`).
+2. En el nuevo: clona tus proyectos, arranca SecondBrain y ejecuta `secondbrain restore copia.zip --base D:\proyectos`
+   (o `--ruta nombre=carpeta` para cada uno).
+
+La copia lleva grafo, aportes y notas. No lleva código, modelos, vectores ni la configuración, y deja fuera los
+archivos con nombre sensible (no revisa el contenido). Trátala como privada. Restaurar nunca sobrescribe archivos
+ni añade notas a un vault que ya exista, y solo funciona sobre un cerebro vacío.
 
 ## Búsqueda
 

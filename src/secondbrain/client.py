@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import socket
 import urllib.error
 import urllib.request
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from secondbrain.config import Config
@@ -108,7 +111,64 @@ def _render(command: str, result: Any) -> str:
     return json.dumps(result, indent=2, ensure_ascii=False)
 
 
+def _backup(config: Config, args: Any) -> str:
+    name = f"secondbrain-{datetime.now():%Y%m%d-%H%M%S}.zip"
+    # por defecto en la carpeta de datos: la copia lleva TODOS los proyectos y no debe acabar en el git de uno
+    target = Path(args.file).resolve() if args.file else (config.data_dir / "backups" / name).resolve()
+    for project in call(config, "projects", {}):
+        root = project["root_path"]
+        if args.file and not args.aqui and root and target.is_relative_to(Path(root).resolve()):
+            raise CommandError(f"Ese destino esta dentro del proyecto '{project['name']}' y la copia lleva "
+                               "todos tus proyectos. Elige otra carpeta, o anade --aqui")
+    if target.exists():
+        raise CommandError(f"Ya existe {target}: indica otro nombre")
+    result = call(config, "backup", {}, timeout=600)
+    data = base64.b64decode(result.pop("archive"))
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("xb") as stream:
+            stream.write(data)
+    except OSError as exc:
+        raise CommandError(f"No se pudo escribir {target}: {exc}") from exc
+    result |= {"file": str(target), "bytes": len(data)}
+    if args.json:
+        return json.dumps(result, ensure_ascii=False)
+    return (f"Copia creada: {target} ({len(data) / 1e6:.1f} MB)\n"
+            f"{result['projects']} proyectos, {result['nodes']} nodos, {result['files']} archivos de notas.\n"
+            + (f"AVISO: {result['skipped']} notas de mas de 2 MB no entran en la copia.\n" if result["skipped"] else "")
+            +             "Contiene tus notas y aportes: guardala como algo privado. No incluye codigo ni modelos.")
+
+
+def _restore(config: Config, args: Any) -> str:
+    try:
+        archive = base64.b64encode(Path(args.file).read_bytes()).decode("ascii")
+        roots = dict(item.split("=", 1) for item in args.ruta)
+    except OSError as exc:
+        raise CommandError(f"No se puede leer {args.file}: {exc}") from exc
+    except ValueError as exc:
+        raise CommandError("--ruta se escribe como nombre=carpeta") from exc
+    body = {"archive": archive, "roots": {k: str(Path(v).resolve()) for k, v in roots.items()},
+            "base": str(Path(args.base).resolve()) if args.base else ""}
+    preview = call(config, "restore", body | {"dry_run": True}, timeout=600)
+    if preview["missing_folders"] and not args.sin_carpeta:
+        lines = ["No encuentro en este equipo la carpeta de estos proyectos:"]
+        lines += [f"  {m['name']}  (estaba en {m['root_path']})" for m in preview["missing_folders"]]
+        lines.append("Indica --base carpeta, --ruta nombre=carpeta, o --sin-carpeta para restaurar solo sus datos"
+                     " (sus notas no se escribiran). No se ha cambiado nada.")
+        raise CommandError("\n".join(lines))
+    report = call(config, "restore", body, timeout=1800)
+    if args.json:
+        return json.dumps(report, ensure_ascii=False)
+    return (f"Restaurados {len(report['projects'])} proyectos: {', '.join(report['projects'])}\n"
+            f"Archivos escritos: {report['files_written']}; ya existian y no se han tocado: {report['files_kept']}.\n"
+            "Ejecuta 'secondbrain sync' en cada proyecto. Lo que borraras despues de hacer la copia puede reaparecer.")
+
+
 def run(config: Config, command: str, args: Any) -> str:
+    if command == "backup":
+        return _backup(config, args)
+    if command == "restore":
+        return _restore(config, args)
     body: dict[str, Any] = {"cwd": os.getcwd()}
     if getattr(args, "project", ""):
         body["project"] = args.project

@@ -103,3 +103,40 @@ def test_sin_carpeta_no_se_puede_sincronizar(store, tmp_path):
     store.create_project("vacio")
     with pytest.raises(ValueError):
         sync_project(store, "vacio", tmp_path)
+
+
+def test_graphifyignore_excluye_y_se_puede_deshacer(store, project, tmp_path):
+    _sync(store, tmp_path)
+    check = _id(store, "check")
+    store.upsert_nodes("demo", [NodeIn(id="nota", name="Nota")], "ai")
+    store.upsert_edges("demo", [EdgeIn(source="nota", target=check, relation="afecta")], "ai")
+    rules = project / ".graphifyignore"
+    rules.write_text("src/token.ts\n", encoding="utf-8")
+    assert _sync(store, tmp_path)["orphan_edges"] == 1
+    assert store.find_symbols("TokenService", "demo") == [] and store.find_symbols("login", "demo")
+    rules.unlink()
+    assert _sync(store, tmp_path)["orphan_edges"] == 0
+    assert store.neighbors("demo", "nota")["neighbors"][0]["id"] == check
+
+
+def test_cambiar_un_archivo_no_toca_lo_demas(store, tmp_path):
+    """Criterio de la fase 2: solo cambia ese archivo; se conservan las relaciones entrantes y lo de la IA."""
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "a.py").write_text("def base():\n    return 1\n", encoding="utf-8")
+    (root / "b.py").write_text("from a import base\n\ndef usa():\n    return base()\n", encoding="utf-8")
+    store.create_project("demo", root_path=str(root))
+    _sync(store, tmp_path)
+    base, usa = _id(store, "base"), _id(store, "usa")
+    store.upsert_nodes("demo", [NodeIn(id="nota", name="Nota")], "ai")
+    store.upsert_edges("demo", [EdgeIn(source="nota", target=base, relation="afecta")], "ai")
+    def snapshot():
+        return {n["id"]: n for n in store.list_nodes("demo", "extractor:graphify") if n["file_path"] == "b.py"}
+    untouched = snapshot()
+
+    (root / "a.py").write_text("def base():\n    return 2\n\n\ndef otra():\n    pass\n", encoding="utf-8")
+    stats = _sync(store, tmp_path)
+    assert (stats["added"], stats["removed"]) == (1, 0)
+    assert snapshot() == untouched
+    around = {n["id"] for n in store.neighbors("demo", base)["neighbors"]}
+    assert {usa, "nota"} <= around and store.get_node("demo", "nota")

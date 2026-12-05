@@ -78,6 +78,12 @@ que ya tengas y nunca hace fallar a git; si el servicio está parado, no hace na
 Para ver los cambios sin esperar a un commit, `secondbrain watch` vigila la carpeta mientras la terminal siga
 abierta y sincroniza tras 3 segundos sin cambios (ignora lo que git ignora, salvo las notas).
 
+## Excluir carpetas
+
+Como en graphify, se respeta `.gitignore` y, para excluir solo del grafo, un archivo `.graphifyignore` en la raíz del
+proyecto con la misma sintaxis (por ejemplo `terceros/`). Ya se omiten dependencias, compilados, worktrees y archivos
+con nombre sensible. El vault se indexa siempre.
+
 ## Cambiar de PC
 
 1. En el PC viejo: `secondbrain backup` (se guarda en `data/backups`).

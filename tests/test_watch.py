@@ -27,8 +27,14 @@ def test_filtro(tmp_path):
     for noise in ("target/debug/a.rs", "node_modules/x/i.js", ".git/index", "registro.log", "vault/.obsidian/w.json",
                   ".env"):
         assert not yes(noise), noise
+    for relative in ("salida/x.json", "src/a.py", "vault/n.md", "terceros/x.py"):
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        (root / relative).touch()
     kept = watcher.not_ignored(root, [root / "salida/x.json", root / "src/a.py", root / "vault/n.md"])
     assert kept == ["src/a.py", "vault/n.md"]
+    (root / ".graphifyignore").write_text("terceros/\n", encoding="utf-8")
+    assert watcher.not_ignored(root, [root / "terceros/x.py", root / "src/a.py"]) == ["src/a.py"]
+    assert yes(".graphifyignore")
 
 
 def test_sincronizar_sin_cambios_no_escribe_nada(tmp_path):

@@ -15,6 +15,7 @@ from typing import Any
 
 from secondbrain.extractors.data import extract_data
 from secondbrain.files import SENSITIVE_RE
+from secondbrain.vault.location import HOME_DIR, find_vault
 
 ORIGIN = "extractor:graphify"
 MAX_FILE_BYTES = 2_000_000
@@ -109,11 +110,16 @@ def extract_project(root: Path, cache_dir: Path) -> dict[str, Any]:
     from graphify.extract import collect_files, extract
 
     root = root.resolve()
+    vault = find_vault(root)
+    # las notas las lee el extractor de notas: aqui saldrian duplicadas
+    notes_dirs = [HOME_DIR + "/"] + ([vault.path.relative_to(root).as_posix() + "/"] if vault else [])
     files: list[Path] = []
     data_files: list[Path] = []
     excluded = 0
     for path in collect_files(root, root=root):  # respeta .gitignore y .graphifyignore
         relative = path.relative_to(root).as_posix()
+        if relative.startswith(tuple(notes_dirs)):
+            continue
         if is_excluded(relative) or path.stat().st_size > MAX_FILE_BYTES:
             excluded += 1
         elif path.suffix.lower() == ".json" and not CONFIG_JSON_RE.search(relative):

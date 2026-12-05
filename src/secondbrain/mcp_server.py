@@ -54,6 +54,11 @@ def build_mcp(store: Store, data_dir: Path) -> FastMCP:
         return await anyio.to_thread.run_sync(run_sync, store, name, data_dir)
 
     @mcp.tool
+    def delete_project(name: str, force: bool = False) -> dict[str, Any]:
+        """Quita un proyecto de SecondBrain sin tocar sus archivos. Pide confirmacion al usuario antes."""
+        return store.delete_project(name, force)
+
+    @mcp.tool
     def search(query: str, project: str | None = None, limit: int = 8) -> list[dict[str, Any]]:
         """Busca por palabras en nombres y descripciones (no distingue tildes)."""
         return store.search(query, project, limit)

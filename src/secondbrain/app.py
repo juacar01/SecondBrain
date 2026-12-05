@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -12,8 +14,8 @@ from secondbrain.store import Store
 HOST = "127.0.0.1"  # solo este equipo
 
 
-def create_app(store: Store):
-    mcp = build_mcp(store)
+def create_app(store: Store, data_dir: Path):
+    mcp = build_mcp(store, data_dir)
 
     @mcp.custom_route("/health", methods=["GET"])
     async def health(_: Request) -> JSONResponse:

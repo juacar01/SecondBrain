@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 from fastmcp import FastMCP
@@ -11,6 +12,7 @@ from secondbrain import __version__
 from secondbrain.files import check_root, read_node_content
 from secondbrain.models import EdgeIn, NodeIn
 from secondbrain.store import Store
+from secondbrain.sync import sync_project as run_sync
 
 INSTRUCTIONS = (
     "Segundo cerebro de varios proyectos. Antes de leer archivos enteros, consulta aqui: search, "
@@ -25,7 +27,7 @@ def _origin(author: str) -> str:
     return f"ai:{clean}" if clean else "ai"
 
 
-def build_mcp(store: Store) -> FastMCP:
+def build_mcp(store: Store, data_dir: Path) -> FastMCP:
     mcp: FastMCP = FastMCP(name="secondbrain", version=__version__, instructions=INSTRUCTIONS)
 
     def _node(project: str, node_id: str) -> dict[str, Any]:
@@ -43,6 +45,11 @@ def build_mcp(store: Store) -> FastMCP:
     def create_project(name: str, description: str = "", root_path: str = "") -> dict[str, Any]:
         """Registra un proyecto. root_path (opcional) es su carpeta de codigo, con ruta absoluta."""
         return store.create_project(name, description, check_root(root_path))
+
+    @mcp.tool
+    def sync_project(name: str) -> dict[str, Any]:
+        """Extrae el codigo de la carpeta del proyecto (sin gastar tokens) y actualiza el grafo."""
+        return run_sync(store, name, data_dir)
 
     @mcp.tool
     def search(query: str, project: str | None = None, limit: int = 8) -> list[dict[str, Any]]:

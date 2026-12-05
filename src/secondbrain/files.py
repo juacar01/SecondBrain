@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
 MAX_FILE_BYTES = 2_000_000
 MAX_LINES = 300
+
+# Nunca se indexan ni se leen, aunque el proyecto no los excluya.
+SENSITIVE_RE = re.compile(
+    r"(^|/)(claves?|licencias?|licenses?|secrets?|credentials?|private|certs?|\.ssh|\.aws)(/|$)"
+    r"|\.(pem|key|pfx|p12|keystore)$"
+    r"|(^|/)\.env"
+    r"|(clave|secret|password|passwd|credential|token|licencia|private)[^/]*\.(json|ya?ml|toml|ini|cfg|txt)$",
+    re.IGNORECASE)
 
 
 def check_root(root_path: str) -> str:
@@ -30,6 +39,8 @@ def read_node_content(project: dict[str, Any], node: dict[str, Any], context_lin
     path = (root / node["file_path"]).resolve()  # resolve sigue enlaces antes de comprobar
     if not path.is_relative_to(root):
         raise ValueError("El archivo queda fuera de la raiz del proyecto")
+    if SENSITIVE_RE.search(path.relative_to(root).as_posix()):
+        raise ValueError(f"Archivo sensible: no se lee {node['file_path']}")
     if not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
         raise ValueError(f"No se puede leer (no existe o es demasiado grande): {node['file_path']}")
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()

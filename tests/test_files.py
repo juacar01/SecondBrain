@@ -22,3 +22,6 @@ def test_lee_solo_dentro_de_la_raiz(tmp_path):
     assert read_node_content(project, node, 0)["content"] == "2: dos"
     with pytest.raises(ValueError):
         read_node_content(project, node | {"file_path": "../secreto.txt"})
+    (root / ".env").write_text("CLAVE=1", encoding="utf-8")
+    with pytest.raises(ValueError, match="sensible"):
+        read_node_content(project, node | {"file_path": ".env"})

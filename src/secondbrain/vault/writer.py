@@ -12,12 +12,9 @@ from collections import defaultdict
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from secondbrain.files import SENSITIVE_RE
+from secondbrain.files import SECRET_RE, SENSITIVE_RE
 from secondbrain.vault.location import Vault
 
-SECRET_RE = re.compile(
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9]{36,}"
-    r"|\bgithub_pat_\w{40,}|\bsk-[A-Za-z0-9_-]{20,}|\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}")
 RESERVED_RE = re.compile(r"^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$", re.IGNORECASE)
 MAX_PART = 100
 

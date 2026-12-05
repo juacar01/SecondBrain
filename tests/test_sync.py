@@ -1,5 +1,7 @@
 """Extraccion real con graphify sobre un proyecto de ejemplo."""
 
+import json
+
 import pytest
 
 from secondbrain.extractors.code import is_excluded
@@ -32,9 +34,9 @@ def _id(store, name):
 
 def test_exclusiones_por_defecto():
     for bad in ("claves/a.py", "x/licencias/b.ts", ".env.local", "k/server.pem", "cfg/secret_prod.yaml",
-                "datos/manifest.json", ".claude/worktrees/w/a.py"):
+                "ui/package-lock.json", ".claude/worktrees/w/a.py"):
         assert is_excluded(bad), bad
-    for good in ("src/auth.cpp", "ui/src/tokenizer.ts", "docs/claveles.md"):
+    for good in ("src/auth.cpp", "presets/natural.json", "ui/src/tokenizer.ts", "docs/claveles.md"):
         assert not is_excluded(good), good
 
 
@@ -76,6 +78,25 @@ def test_reindexar_no_pierde_lo_de_la_ia(store, project, tmp_path):
     (project / "src" / "auth.cpp").write_text(AUTH_CPP, encoding="utf-8")
     assert _sync(store, tmp_path)["orphan_edges"] == 0
     assert len(store.neighbors("demo", "decision:jwt")["neighbors"]) == 2
+
+
+def test_los_json_de_datos_son_nodos_relacionados(store, tmp_path):
+    root = tmp_path / "proyecto"
+    for relative, data in {
+        "looks/dia/look.json": {"name": "Look de dia", "category": "natural", "pieces": [{"piece": "sombra/nude"}]},
+        "piezas/sombra/nude/pieza.json": {"id": "nude", "color": "#8d725a"},
+        "presets/estudio.json": {"name": "Estudio", "api_token": "NO-GUARDAR", "light": {"contrast": 1.1}},
+    }.items():
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        (root / relative).write_text(json.dumps(data), encoding="utf-8")
+    (root / "roto.json").write_text("{", encoding="utf-8")
+    store.create_project("demo", root_path=str(root))
+    stats = _sync(store, tmp_path)
+    assert (stats["files"], stats["nodes"], stats["edges"], stats["failed_files"]) == (4, 3, 1, 1)
+    look = "data:looks/dia/look.json"
+    assert [n["id"] for n in store.neighbors("demo", look)["neighbors"]] == ["data:piezas/sombra/nude/pieza.json"]
+    assert store.search("contrast estudio", "demo")[0]["name"] == "Estudio"
+    assert store.search("GUARDAR", "demo") == []
 
 
 def test_sin_carpeta_no_se_puede_sincronizar(store, tmp_path):

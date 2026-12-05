@@ -13,14 +13,18 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from secondbrain.extractors.data import extract_data
 from secondbrain.files import SENSITIVE_RE
 
 ORIGIN = "extractor:graphify"
 MAX_FILE_BYTES = 2_000_000
 MAX_SYMBOL_LINES = 150
 
-# Datos y copias que solo meten ruido en el grafo.
-NOISE_RE = re.compile(r"\.json$|(^|/)(\.claude|worktrees|vendor|third_party|graphify-out)(/|$)", re.IGNORECASE)
+# Copias, dependencias y archivos de bloqueo que solo meten ruido en el grafo.
+NOISE_RE = re.compile(r"(^|/)(\.claude|worktrees|vendor|third_party|graphify-out)(/|$)"
+                      r"|(^|/)package-lock\.json$|\.lock\.json$", re.IGNORECASE)
+# JSON que graphify si entiende (dependencias, extends); el resto son datos.
+CONFIG_JSON_RE = re.compile(r"(^|/)(package|tsconfig[^/]*|jsconfig)\.json$", re.IGNORECASE)
 
 
 def is_excluded(relative: str) -> bool:
@@ -106,18 +110,25 @@ def extract_project(root: Path, cache_dir: Path) -> dict[str, Any]:
 
     root = root.resolve()
     files: list[Path] = []
+    data_files: list[Path] = []
     excluded = 0
     for path in collect_files(root, root=root):  # respeta .gitignore y .graphifyignore
-        if is_excluded(path.relative_to(root).as_posix()) or path.stat().st_size > MAX_FILE_BYTES:
+        relative = path.relative_to(root).as_posix()
+        if is_excluded(relative) or path.stat().st_size > MAX_FILE_BYTES:
             excluded += 1
+        elif path.suffix.lower() == ".json" and not CONFIG_JSON_RE.search(relative):
+            data_files.append(path)
         else:
             files.append(path)
     # cache_root fuera del proyecto: no se escribe nada en la carpeta analizada.
     raw = extract(files, root=root, cache_root=cache_dir) if files else {"nodes": [], "edges": []}
     result = convert(raw)
-    result["files"] = len(files)
+    data_nodes, data_edges, data_failed = extract_data(root, data_files)
+    result["nodes"] += data_nodes
+    result["edges"] += data_edges
+    result["files"] = len(files) + len(data_files)
     result["excluded_files"] = excluded
-    result["failed_files"] = len(raw.get("failed_sources") or [])
+    result["failed_files"] = len(raw.get("failed_sources") or []) + data_failed
     return result
 
 

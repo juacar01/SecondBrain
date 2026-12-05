@@ -50,6 +50,9 @@ Cada proyecto tiene un vault de Obsidian, que escriben las IA y puedes leer cuan
 - SecondBrain no borra ni renombra notas, no toca `.obsidian/` y rechaza textos que parezcan claves o tokens
   (es un filtro por patrones, no una garantía).
 - `.SecondBrain/` se versiona con el proyecto: si el repositorio es público, las notas también.
+- Lo que las IA añaden al grafo se guarda además en `.SecondBrain/aportes.jsonl`. Al sincronizar en otro equipo
+  (o con una base nueva) se recupera de ahí. Si el archivo tiene líneas ilegibles, por ejemplo un conflicto
+  de Git, no se toca nada hasta corregirlo.
 
 ## Problema conocido: `peer unexpectedly closed connection`
 

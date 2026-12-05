@@ -52,6 +52,21 @@ class Store(ABC):
     def delete_project(self, name: str, force: bool = False) -> dict[str, Any]:
         """Borra el proyecto del almacen (no toca archivos). Sin `force`, no si tiene nodos de IA."""
 
+    # Aportes de las IA y estado interno
+    @abstractmethod
+    def contributions(self, project: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Nodos y relaciones creados por IA, incluidas las relaciones a la espera de un nodo."""
+
+    @abstractmethod
+    def apply_contributions(self, project: str, nodes: list[dict[str, Any]], edges: list[dict[str, Any]],
+                            delete_missing: bool) -> dict[str, Any]: ...
+
+    @abstractmethod
+    def get_meta(self, key: str) -> str | None: ...
+
+    @abstractmethod
+    def set_meta(self, key: str, value: str) -> None: ...
+
     # Consultas
     @abstractmethod
     def list_nodes(self, project: str, origin: str) -> list[dict[str, Any]]:

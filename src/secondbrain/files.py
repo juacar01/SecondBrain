@@ -8,6 +8,9 @@ from typing import Any
 
 MAX_FILE_BYTES = 2_000_000
 MAX_LINES = 300
+SECRET_RE = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9]{36,}"
+    r"|\bgithub_pat_\w{40,}|\bsk-[A-Za-z0-9_-]{20,}|\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}")
 SECRET_DIRS = {".ssh", ".aws", ".gnupg"}
 
 # Nunca se indexan ni se leen, aunque el proyecto no los excluya.

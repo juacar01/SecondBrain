@@ -10,7 +10,7 @@ from typing import Any
 import anyio
 from fastmcp import FastMCP
 
-from secondbrain import __version__
+from secondbrain import __version__, contributions
 from secondbrain.files import check_root, read_node_content
 from secondbrain.models import EdgeIn, NodeIn
 from secondbrain.store import Store
@@ -120,7 +120,7 @@ def build_mcp(store: Store, data_dir: Path) -> FastMCP:
     @mcp.tool
     def delete_project(name: str, force: bool = False) -> dict[str, Any]:
         """Quita un proyecto de SecondBrain sin tocar sus archivos. Pide confirmacion al usuario antes."""
-        return store.delete_project(name, force)
+        return store.delete_project(name, force or contributions.saved_in_file(store, name))
 
     @mcp.tool
     def search(query: str, project: str | None = None, limit: int = 8) -> list[dict[str, Any]]:
@@ -157,22 +157,26 @@ def build_mcp(store: Store, data_dir: Path) -> FastMCP:
         """Nodos mas conectados del proyecto."""
         return store.god_nodes(project, limit)
 
-    @mcp.tool
-    def upsert_nodes(project: str, nodes: list[NodeIn], author: str = "") -> dict[str, Any]:
-        """Crea o actualiza nodos. author identifica a la IA que escribe."""
-        return store.upsert_nodes(project, nodes, _origin(author))
+    async def _record(project: str, action: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        """Escribe en el grafo y deja copia en .SecondBrain/aportes.jsonl, en un hilo."""
+        return await anyio.to_thread.run_sync(contributions.write, store, project, action)
 
     @mcp.tool
-    def upsert_edges(project: str, edges: list[EdgeIn], author: str = "") -> dict[str, Any]:
+    async def upsert_nodes(project: str, nodes: list[NodeIn], author: str = "") -> dict[str, Any]:
+        """Crea o actualiza nodos. author identifica a la IA que escribe."""
+        return await _record(project, lambda: store.upsert_nodes(project, nodes, _origin(author)))
+
+    @mcp.tool
+    async def upsert_edges(project: str, edges: list[EdgeIn], author: str = "") -> dict[str, Any]:
         """Crea o actualiza relaciones entre nodos existentes."""
         # Solo un extractor puede afirmar EXTRACTED.
         safe = [e.model_copy(update={"confidence": "INFERRED"}) if e.confidence == "EXTRACTED" else e
                 for e in edges]
-        return store.upsert_edges(project, safe, _origin(author))
+        return await _record(project, lambda: store.upsert_edges(project, safe, _origin(author)))
 
     @mcp.tool
-    def delete_nodes(project: str, ids: list[str]) -> dict[str, Any]:
+    async def delete_nodes(project: str, ids: list[str]) -> dict[str, Any]:
         """Borra nodos aportados por una IA, con sus relaciones."""
-        return store.delete_nodes(project, ids)
+        return await _record(project, lambda: store.delete_nodes(project, ids))
 
     return mcp

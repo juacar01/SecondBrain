@@ -96,6 +96,13 @@ def _next_number(folder: Path, prefix: str) -> int:
     return max(numbers, default=0) + 1
 
 
+def _protect_backlog(vault: Vault, path: Path) -> None:
+    """En un vault que ya existia, el backlog lo escribe el propio proyecto."""
+    if not vault.managed and any("backlog" in part.lower() for part in path.relative_to(vault.path).parts):
+        raise ValueError("El backlog de este vault es de solo lectura para SecondBrain: "
+                         "editalo con las normas del proyecto")
+
+
 def _create_verbatim(vault: Vault, relative: str, content: str) -> dict[str, Any]:
     """En un vault que ya existia mandan sus normas: ruta y texto tal como llegan."""
     if not relative or not content.strip():
@@ -103,6 +110,7 @@ def _create_verbatim(vault: Vault, relative: str, content: str) -> dict[str, Any
         raise ValueError("Este vault ya existia: sigue las normas del proyecto (CLAUDE.md, AGENTS.md o su guia)"
                          f" e indica path (ruta de la nota) y content completo. Carpetas: {folders}")
     path = writer.note_path(vault, relative)
+    _protect_backlog(vault, path)
     if not path.parent.is_dir():
         raise ValueError("La carpeta no existe en este vault: no se crean carpetas nuevas")
     with writer.locks[vault.path]:
@@ -152,6 +160,7 @@ def append_to_note(project: dict[str, Any], note: str, content: str, heading: st
     vault = require_vault(project)
     writer.check_secrets(content, heading)
     path = writer.note_path(vault, note)
+    _protect_backlog(vault, path)
     with writer.locks[vault.path]:
         if not path.is_file():
             raise ValueError(f"No existe la nota '{note}'")

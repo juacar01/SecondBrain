@@ -12,6 +12,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from secondbrain import contributions
 from secondbrain.extractors.code import ORIGIN
 from secondbrain.extractors.notes import ORIGIN as NOTES_ORIGIN
 from secondbrain.extractors.notes import extract_notes
@@ -67,6 +68,10 @@ def sync_project(store: Store, name: str, data_dir: Path) -> dict[str, Any]:
         stats = store.replace_extraction(name, ORIGIN, result["nodes"], result["edges"], result["pending"])
         stats.update({k: result[k] for k in ("files", "excluded_files", "failed_files")})
         stats["notes"] = _index_notes(store, name, root)  # despues del codigo, para enlazarlo
+        try:
+            stats["aportes"] = contributions.sync(store, name)  # al final: ya existen los nodos que citan
+        except (OSError, ValueError) as exc:
+            stats["aportes"] = {"error": str(exc)}
         return stats
     finally:
         lock.release()

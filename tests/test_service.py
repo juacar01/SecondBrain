@@ -123,6 +123,29 @@ def test_sincroniza_por_mcp_sin_bloquear_a_otros(slow_server, tmp_path):
     assert still_syncing and answered < 2
 
 
+async def _vault_scenario(url, root):
+    async with Client(url + "/mcp") as client:
+        async def call(tool, **arguments):
+            return (await client.call_tool(tool, {"project": "demo", **arguments})).data
+
+        await client.call_tool("create_project", {"name": "demo", "root_path": root})
+        await call("init_vault")
+        task = await call("add_backlog_task", title="Primera", criteria=["funciona"])
+        await call("update_task", task_id=task["id"], status="In Progress", done="empezada")
+        await call("create_note", title="Elegir cola", content="Usamos una cola persistente.", kind="decision")
+        open_tasks = (await client.call_tool("list_backlog", {"project": "demo"})).structured_content
+        found = (await client.call_tool("search", {"query": "cola persistente"})).structured_content
+    return open_tasks, found
+
+
+def test_vault_y_backlog_por_mcp(server, tmp_path):
+    root = tmp_path / "app"
+    root.mkdir()
+    open_tasks, found = asyncio.run(_vault_scenario(server.url, str(root)))
+    assert [t["status"] for t in open_tasks["result"]] == ["In Progress"]
+    assert any("ADR-0001" in r["file_path"] for r in found["result"])
+
+
 @pytest.mark.parametrize("header", [{"Origin": "http://pagina-ajena.example"}, {"Host": "pagina-ajena.example"}])
 def test_rechaza_origen_o_host_ajenos(server, header):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {

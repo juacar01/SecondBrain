@@ -3,6 +3,8 @@ name = "secondbrain"
 version = "0.1.0"
 description = "Segundo cerebro local para las IA: grafo, documentos y backlog por MCP y web"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastmcp==4.2.4",

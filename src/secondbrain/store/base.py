@@ -52,6 +52,28 @@ class Store(ABC):
     def delete_project(self, name: str, force: bool = False) -> dict[str, Any]:
         """Borra el proyecto del almacen (no toca archivos). Sin `force`, no si tiene nodos de IA."""
 
+    # Fragmentos y vectores (se pueden regenerar: no entran en copias ni en aportes)
+    @abstractmethod
+    def index_nodes(self, project: str) -> list[dict[str, Any]]: ...
+
+    @abstractmethod
+    def chunk_keys(self, project: str) -> dict[tuple[str, str], int]: ...
+
+    @abstractmethod
+    def replace_chunks(self, project: str, add: list[tuple[str, str, str]], remove: list[int]) -> None: ...
+
+    @abstractmethod
+    def pending_chunks(self, limit: int) -> list[dict[str, Any]]: ...
+
+    @abstractmethod
+    def save_vectors(self, items: list[tuple[dict[str, Any], list[float]]]) -> None: ...
+
+    @abstractmethod
+    def chunk_progress(self, project: str) -> tuple[int, int]: ...
+
+    @abstractmethod
+    def vector_search(self, vector: list[float], project: str | None, limit: int) -> list[dict[str, Any]]: ...
+
     # Aportes de las IA y estado interno
     @abstractmethod
     def contributions(self, project: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

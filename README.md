@@ -40,6 +40,14 @@ La extracción usa [graphify](https://pypi.org/project/graphifyy/), no gasta tok
 - No indexa archivos de más de 2 MB.
 - Al volver a sincronizar se conserva lo aportado por las IA.
 
+## Búsqueda
+
+`search` combina palabras y significado, así que admite preguntas en español. Usa un modelo local
+(`paraphrase-multilingual-MiniLM-L12-v2`, Apache-2.0) que se descarga la primera vez (unos 240 MB) y después
+funciona sin red. Los vectores se calculan en segundo plano; mientras tanto se busca por palabras.
+En inglés sobre textos en español acierta bastante peor. Se desactiva con `"semantic_search": false`
+en `secondbrain.local.json`.
+
 ## Notas y backlog
 
 Cada proyecto tiene un vault de Obsidian, que escriben las IA y puedes leer cuando quieras.

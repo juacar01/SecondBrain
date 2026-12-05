@@ -188,13 +188,14 @@ Cada fase termina cuando se cumple su criterio. No se empieza la siguiente sin �
 - **Hecho cuando:** dos clientes conectados a la vez crean un proyecto, añaden nodos y relaciones y los encuentran, sin errores de bloqueo, y los datos siguen ahí tras reiniciar.
 
 ### Fase 2. Extracción, notas y búsqueda
-- Estado: hechos la extracción de código (`sync_project`), el indexado del vault, las notas, el backlog y `aportes.jsonl`. Pendiente: búsqueda por significado, sincronización automática, copia de seguridad y comandos.
+- Estado: hechos la extracción de código (`sync_project`), el indexado del vault, las notas, el backlog, `aportes.jsonl` y la búsqueda por significado. Pendiente: sincronización automática, copia de seguridad y comandos.
 - Adaptador de graphify (`extract`) a nuestro esquema, conservando la confianza. Se fija la versión, porque su API interna puede cambiar.
 - Primero verificar con un proyecto grande en C++ y TypeScript que la salida sirve.
 - Exclusiones por proyecto: código de terceros, `node_modules`, compilados, worktrees.
 - Carpeta `.SecondBrain`, vault con el estándar, notas, `[[wikilinks]]`, `code_refs` y backlog (se parte de RagData).
 - Exportar e importar `aportes.jsonl`. Borrar proyectos.
-- Embeddings con FastEmbed y búsqueda híbrida (FTS5 más vectores).
+- Embeddings con FastEmbed y búsqueda híbrida (FTS5 más vectores, unidos por posición). Los vectores se regeneran: no entran en copias ni en aportes.
+- Medición (2026-12-05), 18 preguntas en español sobre vaults reales, nota esperada entre los 5 primeros archivos: palabras 12, significado 10, combinada 12. El criterio de búsqueda **no** está cumplido; falta probar un modelo mayor o reordenar resultados.
 - Sincronización incremental por hash, hooks de git y vigilante.
 - Exportar y restaurar el cerebro, con reasignación de rutas.
 - Comandos de terminal y skill `/secondbrain` para Claude Code (ver «Comandos»).

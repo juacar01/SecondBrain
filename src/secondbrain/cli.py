@@ -6,11 +6,13 @@ import argparse
 import json
 import sys
 
+import truststore
 import uvicorn
 
 from secondbrain import __version__
 from secondbrain.app import HOST, create_app
 from secondbrain.config import DEFAULT_PORT, Config, load_config, save_config
+from secondbrain.semantic import FastEmbedder, SemanticIndex
 from secondbrain.store import SqliteStore
 
 
@@ -39,17 +41,28 @@ def setup() -> Config:
         if answer.isdigit() and 1024 <= int(answer) <= 65535:
             break
         print("Indica un numero entre 1024 y 65535.")
-    config = save_config(data_dir, int(answer))
+    default = "n" if current and not current.semantic else "s"
+    semantic = _ask("Busqueda por significado (descarga unos 240 MB la primera vez) s/n", default)
+    config = save_config(data_dir, int(answer), semantic.lower().startswith("s"))
     print(f"\nDatos en: {config.data_dir}\n\n{client_help(config)}")
     return config
 
 
 def serve(config: Config) -> None:
+    truststore.inject_into_ssl()  # usa los certificados del sistema, como el navegador
     store = SqliteStore(config.database)
+    semantic = None
+    if config.semantic:
+        semantic = SemanticIndex(store, FastEmbedder(config.data_dir / "models" / "fastembed"))
+        for project in store.list_projects():
+            semantic.schedule(project["name"])
     print(f"SecondBrain {__version__} en {config.url}  (Ctrl+C para salir)", flush=True)
     try:
-        uvicorn.run(create_app(store, config.data_dir), host=HOST, port=config.port, log_level="warning")
+        uvicorn.run(create_app(store, config.data_dir, semantic), host=HOST, port=config.port,
+                    log_level="warning")
     finally:
+        if semantic:
+            semantic.close()
         store.close()
 
 

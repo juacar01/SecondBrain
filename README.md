@@ -11,3 +11,12 @@ En desarrollo. El diseño y las fases están en [`docs/PLAN.md`](docs/PLAN.md).
 | `master` | Versiones estables |
 | `develop` | Integración |
 | `feature/*` | Cada cambio, con pull request hacia `develop` |
+
+## Desarrollo
+
+Requiere [uv](https://docs.astral.sh/uv/). Usa Python 3.12.
+
+```
+uv sync
+uv run pytest
+```

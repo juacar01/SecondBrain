@@ -86,6 +86,28 @@ Las notas viven por defecto en `data/projects/<nombre>/notes` y se pueden abrir 
 
 Las respuestas devuelven fragmentos y referencias, no documentos enteros, para gastar pocos tokens.
 
+## Comandos
+
+Además de MCP, SecondBrain se usa con comandos, como graphify. Llegan en la fase 2.
+
+**Terminal.** Se instalan una vez y funcionan desde cualquier carpeta.
+
+| Comando | Qué hace |
+|---|---|
+| `secondbrain init` | Registra el proyecto de la carpeta actual |
+| `secondbrain sync` | Extrae e indexa lo que cambió |
+| `secondbrain query "..."` | Busca |
+| `secondbrain path A B` | Camino entre dos elementos |
+| `secondbrain explain X` | Qué es y con qué se relaciona |
+| `secondbrain backup` / `restore` | Lleva el cerebro a otro PC |
+
+- Hablan con el servicio, que debe estar arrancado: solo él escribe en la base de datos.
+- `query` y `explain` devuelven fragmentos y relaciones, sin redactar y sin gastar tokens.
+- Por defecto usan el proyecto de la carpeta actual; admiten `--project nombre` o buscar en todos.
+- Los comandos actuales (`start`, `setup`, `serve`, `mcp-config`) se mantienen.
+
+**Claude Code.** Una *skill* incluida en el repo, que se instala con un comando, ofrece `/secondbrain sync`, `query`, `path` y `explain`. Aquí la IA redacta la respuesta y eso sí gasta tokens.
+
 ## 5. Fases
 
 Cada fase termina cuando se cumple su criterio. No se empieza la siguiente sin él.
@@ -129,8 +151,9 @@ Cada fase termina cuando se cumple su criterio. No se empieza la siguiente sin �
 - Embeddings con FastEmbed y búsqueda híbrida (FTS5 más vectores).
 - Sincronización incremental por hash, hooks de git y vigilante.
 - Exportar y restaurar el cerebro, con reasignación de rutas.
+- Comandos de terminal y skill `/secondbrain` para Claude Code (ver «Comandos»).
 - Carpetas de lectura limitadas a las raíces registradas de cada proyecto.
-- **Hecho cuando:** un proyecto Python y uno C++/TypeScript se indexan; cambiar un archivo actualiza solo ese archivo **sin perder las relaciones entrantes** ni lo aportado por las IA; una copia restaurada en otra carpeta contiene lo mismo; la búsqueda en español devuelve el fragmento esperado en un conjunto de preguntas de prueba.
+- **Hecho cuando:** un proyecto Python y uno C++/TypeScript se indexan; cambiar un archivo actualiza solo ese archivo **sin perder las relaciones entrantes** ni lo aportado por las IA; una copia restaurada en otra carpeta contiene lo mismo; la búsqueda en español devuelve el fragmento esperado en un conjunto de preguntas de prueba; los comandos funcionan desde la carpeta de un proyecto y `/secondbrain query` responde en Claude Code.
 
 ### Fase 3. Web
 - Proyectos, buscador, visor del grafo, notas, backlog y estado de trabajos.

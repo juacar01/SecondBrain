@@ -53,3 +53,7 @@ uv run pytest
 | `master` | Versiones estables |
 | `develop` | Integración |
 | `feature/*` | Cada cambio, con pull request hacia `develop` |
+
+## Licencia
+
+[Apache 2.0](LICENSE).

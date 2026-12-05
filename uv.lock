@@ -948,6 +948,7 @@ source = { editable = "." }
 dependencies = [
     { name = "fastmcp" },
     { name = "graphifyy" },
+    { name = "pyyaml" },
     { name = "sqlite-vec" },
 ]
 
@@ -960,6 +961,7 @@ dev = [
 requires-dist = [
     { name = "fastmcp", specifier = "==4.2.4" },
     { name = "graphifyy", specifier = "==0.9.108" },
+    { name = "pyyaml", specifier = "==6.0.4" },
     { name = "sqlite-vec", specifier = "==0.1.9" },
 ]
 

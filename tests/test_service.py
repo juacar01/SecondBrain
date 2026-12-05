@@ -21,8 +21,8 @@ def _free_port() -> int:
 
 
 class Server:
-    def __init__(self, home):
-        self.home, self.port = home, _free_port()
+    def __init__(self, home, prelude=""):
+        self.home, self.port, self.prelude = home, _free_port(), prelude
         (home / "secondbrain.local.json").write_text(
             json.dumps({"data_dir": "data", "port": self.port}), encoding="utf-8")
         self.url = f"http://127.0.0.1:{self.port}"
@@ -31,7 +31,7 @@ class Server:
     def start(self):
         env = os.environ | {"SECONDBRAIN_HOME": str(self.home)}
         self.process = subprocess.Popen(
-            [sys.executable, "-c", "from secondbrain.cli import main; main(['serve'])"], env=env)
+            [sys.executable, "-c", self.prelude + "from secondbrain.cli import main; main(['serve'])"], env=env)
         for _ in range(150):
             try:
                 urllib.request.urlopen(self.url + "/health", timeout=1)
@@ -94,21 +94,56 @@ async def _sync_con_otro_cliente(url, root):
     async with Client(url + "/mcp") as one, Client(url + "/mcp") as two:
         await one.call_tool("create_project", {"name": "codigo", "root_path": root})
         syncing = asyncio.create_task(one.call_tool("sync_project", {"name": "codigo"}))
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(1)  # que la peticion de sincronizar ya este en el servidor
         started = time.monotonic()
         await two.call_tool("list_projects", {})
         answered, still_syncing = time.monotonic() - started, not syncing.done()
         return (await syncing).data, answered, still_syncing
 
 
-def test_sincroniza_por_mcp_sin_bloquear_a_otros(server, tmp_path):
+# extraccion retrasada a proposito: la prueba no depende de lo rapido que sea el equipo
+SLOW_SYNC = ("import time, secondbrain.sync as s; real = s._run_extractor; "
+             "s._run_extractor = lambda *a: (time.sleep(5), real(*a))[1]; ")
+
+
+@pytest.fixture
+def slow_server(tmp_path):
+    instance = Server(tmp_path, SLOW_SYNC)
+    instance.start()
+    yield instance
+    instance.stop()
+
+
+def test_sincroniza_por_mcp_sin_bloquear_a_otros(slow_server, tmp_path):
     root = tmp_path / "codigo"
     root.mkdir()
-    for i in range(200):  # suficientes para que la sincronizacion siga en curso
-        (root / f"m{i}.py").write_text(f"def f{i}():\n    return {i}\n", encoding="utf-8")
-    stats, answered, still_syncing = asyncio.run(_sync_con_otro_cliente(server.url, str(root)))
-    assert stats["files"] == 200 and stats["nodes"] == 400
+    (root / "m.py").write_text("def f(): pass", encoding="utf-8")
+    stats, answered, still_syncing = asyncio.run(_sync_con_otro_cliente(slow_server.url, str(root)))
+    assert stats["files"] == 1 and stats["nodes"] == 2
     assert still_syncing and answered < 2
+
+
+async def _vault_scenario(url, root):
+    async with Client(url + "/mcp") as client:
+        async def call(tool, **arguments):
+            return (await client.call_tool(tool, {"project": "demo", **arguments})).data
+
+        await client.call_tool("create_project", {"name": "demo", "root_path": root})
+        await call("init_vault")
+        task = await call("add_backlog_task", title="Primera", criteria=["funciona"])
+        await call("update_task", task_id=task["id"], status="In Progress", done="empezada")
+        await call("create_note", title="Elegir cola", content="Usamos una cola persistente.", kind="decision")
+        open_tasks = (await client.call_tool("list_backlog", {"project": "demo"})).structured_content
+        found = (await client.call_tool("search", {"query": "cola persistente"})).structured_content
+    return open_tasks, found
+
+
+def test_vault_y_backlog_por_mcp(server, tmp_path):
+    root = tmp_path / "app"
+    root.mkdir()
+    open_tasks, found = asyncio.run(_vault_scenario(server.url, str(root)))
+    assert [t["status"] for t in open_tasks["result"]] == ["In Progress"]
+    assert any("ADR-0001" in r["file_path"] for r in found["result"])
 
 
 @pytest.mark.parametrize("header", [{"Origin": "http://pagina-ajena.example"}, {"Host": "pagina-ajena.example"}])

@@ -2,7 +2,7 @@
 
 Segundo cerebro local para las IA: grafo, documentación y backlog de varios proyectos, accesible por MCP y por web.
 
-En desarrollo. Disponible: núcleo y servidor MCP (fase 1) y extracción de código (parte de la fase 2). El diseño y las fases están en [`docs/PLAN.md`](docs/PLAN.md).
+En desarrollo. Disponible: núcleo y servidor MCP (fase 1) extracción de código, notas y backlog (parte de la fase 2). El diseño y las fases están en [`docs/PLAN.md`](docs/PLAN.md).
 
 ## Arrancar
 
@@ -39,6 +39,20 @@ La extracción usa [graphify](https://pypi.org/project/graphifyy/), no gasta tok
   entre sí cuando uno cita la ruta de otro. No se guardan los valores de claves como `token` o `password`.
 - No indexa archivos de más de 2 MB.
 - Al volver a sincronizar se conserva lo aportado por las IA.
+
+## Notas y backlog
+
+Cada proyecto tiene un vault de Obsidian, que escriben las IA y puedes leer cuando quieras.
+
+- `init_vault` crea `.SecondBrain/<carpeta>-vault` dentro del proyecto. Si ya existe un `vault/` de Obsidian, se usa ese.
+- `create_note`, `append_to_note` y `read_note` para las notas; `add_backlog_task`, `update_task` y `list_backlog` para el backlog Kanban.
+- El backlog solo se genera en vaults creados por SecondBrain; en uno que ya existía no se toca.
+- SecondBrain no borra ni renombra notas, no toca `.obsidian/` y rechaza textos que parezcan claves o tokens
+  (es un filtro por patrones, no una garantía).
+- `.SecondBrain/` se versiona con el proyecto: si el repositorio es público, las notas también.
+- Lo que las IA añaden al grafo se guarda además en `.SecondBrain/aportes.jsonl`. Al sincronizar en otro equipo
+  (o con una base nueva) se recupera de ahí. Si el archivo tiene líneas ilegibles, por ejemplo un conflicto
+  de Git, no se toca nada hasta corregirlo.
 
 ## Problema conocido: `peer unexpectedly closed connection`
 

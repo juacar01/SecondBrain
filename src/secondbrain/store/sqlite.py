@@ -11,6 +11,7 @@ from typing import Any
 
 import sqlite_vec
 
+from secondbrain.files import SECRET_RE
 from secondbrain.models import EdgeIn, NodeIn
 from secondbrain.store.base import EXPORT_FORMAT, Store
 
@@ -157,6 +158,9 @@ class SqliteStore(Store):
             with self._db:
                 for node in nodes:
                     node_id = node.resolved_id()
+                    if origin.startswith("ai") and SECRET_RE.search(f"{node.name}\n{node.signature}\n{node.doc}"):
+                        skipped.append({"id": node_id, "reason": "parece contener una clave o un token"})
+                        continue
                     owner = self._db.execute("SELECT origin FROM nodes WHERE project = ? AND id = ?",
                                              (project, node_id)).fetchone()
                     if owner and owner["origin"].startswith("extractor:") and owner["origin"] != origin:
@@ -174,6 +178,10 @@ class SqliteStore(Store):
             self.get_project(project)
             with self._db:
                 for e in edges:
+                    if SECRET_RE.search(f"{e.relation}\n{e.note}"):
+                        skipped.append({"source": e.source, "target": e.target,
+                                        "reason": "parece contener una clave o un token"})
+                        continue
                     try:
                         self._db.execute(
                             "INSERT INTO edges(project, source, target, relation, confidence, origin, note)"
@@ -198,6 +206,9 @@ class SqliteStore(Store):
                         "DELETE FROM nodes WHERE project = ? AND id = ? AND (origin = 'ai' OR origin LIKE 'ai:%')",
                         (project, node_id))
                     (deleted if cur.rowcount else skipped).append(node_id)
+                    if cur.rowcount:
+                        self._db.execute("DELETE FROM orphan_edges WHERE project = ? AND (source = ? OR target = ?)",
+                                         (project, node_id, node_id))
         return {"deleted": deleted, "skipped": skipped}
 
     def replace_extraction(self, project: str, origin: str, nodes: list[dict[str, Any]],
@@ -217,6 +228,9 @@ class SqliteStore(Store):
                     f"SELECT origin, {columns} FROM nodes WHERE project = ?", (project,))}
                 for node_id, node in incoming.items():
                     old = current.get(node_id)
+                    if old and not old["origin"].startswith("extractor:"):
+                        stats["kept_ai"] = stats.get("kept_ai", 0) + 1
+                        continue
                     if old and old["origin"] == origin and all(old[f] == node[f] for f in NODE_FIELDS):
                         stats["unchanged"] += 1
                         continue
@@ -226,8 +240,8 @@ class SqliteStore(Store):
                 for node_id in gone:
                     self._db.execute(
                         f"INSERT OR REPLACE INTO orphan_edges({edge_columns}) SELECT {edge_columns} FROM edges"
-                        " WHERE project = ? AND (source = ? OR target = ?) AND origin <> ?",
-                        (project, node_id, node_id, origin))
+                        " WHERE project = ? AND (source = ? OR target = ?) AND origin NOT LIKE 'extractor:%'",
+                        (project, node_id, node_id))
                     self._db.execute("DELETE FROM nodes WHERE project = ? AND id = ?", (project, node_id))
                 stats["removed"] = len(gone)
 
@@ -256,7 +270,95 @@ class SqliteStore(Store):
                                                      (project,)).fetchone()[0]
         return stats
 
+    def delete_project(self, name: str, force: bool = False) -> dict[str, Any]:
+        with self._lock:
+            self.get_project(name)
+            ai = self._db.execute("SELECT count(*) FROM nodes WHERE project = ? AND (origin = 'ai' OR origin LIKE 'ai:%')",
+                                  (name,)).fetchone()[0]
+            if ai and not force:
+                raise ValueError(f"'{name}' tiene {ai} nodos aportados por IA que no se pueden regenerar."
+                                 " Usa force=true solo si el usuario lo confirma.")
+            with self._db:
+                self._db.execute("DELETE FROM nodes WHERE project = ?", (name,))
+                self._db.execute("DELETE FROM meta WHERE key = ?", (f"aportes:{name}",))
+                self._db.execute("DELETE FROM projects WHERE name = ?", (name,))
+        return {"deleted": name, "ai_nodes_lost": ai}
+
     # -- Consultas --------------------------------------------------------
+
+    def get_meta(self, key: str) -> str | None:
+        rows = self._rows("SELECT value FROM meta WHERE key = ?", (key,))
+        return rows[0]["value"] if rows else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self._lock, self._db:
+            self._db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (key, value))
+
+    def contributions(self, project: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        columns = "source, target, relation, confidence, origin, note"
+        with self._lock:
+            nodes = self._rows(f"SELECT {', '.join(NODE_FIELDS)}, origin FROM nodes WHERE project = ? AND (origin = 'ai' OR origin LIKE 'ai:%')",
+                               (project,))
+            edges = self._rows(f"SELECT {columns} FROM edges WHERE project = ? AND (origin = 'ai' OR origin LIKE 'ai:%')"
+                               f" UNION SELECT {columns} FROM orphan_edges WHERE project = ? AND (origin = 'ai' OR origin LIKE 'ai:%')",
+                               (project, project))
+        return nodes, edges
+
+    def apply_contributions(self, project: str, nodes: list[dict[str, Any]], edges: list[dict[str, Any]],
+                            delete_missing: bool) -> dict[str, Any]:
+        columns = "project, source, target, relation, confidence, origin, note"
+        key = ("source", "target", "relation", "origin")
+        match = "project = ? AND source = ? AND target = ? AND relation = ? AND origin = ?"
+        insert_node = (f"INSERT INTO nodes(project, origin, {', '.join(NODE_FIELDS)})"
+                       f" VALUES (?, ?, {', '.join('?' * len(NODE_FIELDS))}) ON CONFLICT(project, id) DO UPDATE SET "
+                       f"{', '.join(f'{f} = excluded.{f}' for f in NODE_FIELDS if f != 'id')},"
+                       " origin = excluded.origin, updated_at = datetime('now')")
+        stats = {"imported_nodes": 0, "imported_edges": len(edges), "deleted_nodes": 0, "deleted_edges": 0}
+        with self._lock:
+            self.get_project(project)
+            with self._db:
+                old_nodes, old_edges = self.contributions(project)
+                if delete_missing:
+                    keep = {n["id"] for n in nodes}
+                    for node in old_nodes:
+                        if node["id"] not in keep:
+                            self._db.execute("DELETE FROM nodes WHERE project = ? AND id = ?", (project, node["id"]))
+                            stats["deleted_nodes"] += 1
+                    wanted = {tuple(e[k] for k in key) for e in edges}
+                    for edge in old_edges:
+                        values = tuple(edge[k] for k in key)
+                        if values not in wanted:
+                            for table in ("edges", "orphan_edges"):
+                                self._db.execute(f"DELETE FROM {table} WHERE {match}", (project, *values))
+                            stats["deleted_edges"] += 1
+                current = {n["id"]: n for n in old_nodes}
+                for node in nodes:
+                    if current.get(node["id"]) == node:
+                        continue
+                    owner = self._db.execute("SELECT origin FROM nodes WHERE project = ? AND id = ?",
+                                             (project, node["id"])).fetchone()
+                    if owner and owner["origin"].startswith("extractor:"):
+                        continue
+                    self._db.execute(insert_node, (project, node["origin"], *(node[f] for f in NODE_FIELDS)))
+                    stats["imported_nodes"] += 1
+                for edge in edges:
+                    values = tuple(edge[k] for k in key)
+                    present = self._db.execute(
+                        "SELECT count(*) FROM nodes WHERE project = ? AND id IN (?, ?)",
+                        (project, edge["source"], edge["target"])).fetchone()[0]
+                    ready = present == len({edge["source"], edge["target"]})
+                    # sin algun extremo (aun no extraido) queda en espera en lugar de perderse
+                    table, other = ("edges", "orphan_edges") if ready else ("orphan_edges", "edges")
+                    self._db.execute(f"DELETE FROM {other} WHERE {match}", (project, *values))
+                    self._db.execute(
+                        f"INSERT OR REPLACE INTO {table}({columns}) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (project, edge["source"], edge["target"], edge["relation"], edge["confidence"],
+                         edge["origin"], edge["note"]))
+        return stats
+
+    def list_nodes(self, project: str, origin: str) -> list[dict[str, Any]]:
+        return self._rows("SELECT id, name, kind, file_path FROM nodes WHERE project = ? AND origin = ?",
+                          (project, origin))
 
     def get_node(self, project: str, node_id: str) -> dict[str, Any] | None:
         rows = self._rows(f"SELECT project, origin, {', '.join(NODE_FIELDS)} FROM nodes"

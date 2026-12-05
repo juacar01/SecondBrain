@@ -6,6 +6,7 @@ La proteccion de Host y Origin de FastMCP las cubre igual que a `/mcp`.
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,7 @@ from fastmcp import FastMCP
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from secondbrain import ops
+from secondbrain import backup, ops
 from secondbrain.semantic import SemanticIndex
 from secondbrain.store import Store
 
@@ -62,6 +63,21 @@ def register(mcp: FastMCP, store: Store, data_dir: Path, semantic: SemanticIndex
             semantic.schedule(result["project"])
         return result
 
+    def make_backup(_: dict[str, Any]) -> dict[str, Any]:
+        data, summary = backup.create(store)
+        # el archivo lo escribe el comando: el servicio no recibe rutas donde guardar
+        return summary | {"archive": base64.b64encode(data).decode("ascii")}
+
+    def restore(body: dict[str, Any]) -> dict[str, Any]:
+        report = backup.restore(store, base64.b64decode(body["archive"], validate=True), body.get("roots") or {},
+                                body.get("base", ""), bool(body.get("dry_run")))
+        if semantic and not report["dry_run"]:
+            for name in report["projects"]:
+                semantic.schedule(name)
+        return report
+
+    route("backup", make_backup)
+    route("restore", restore)
     route("projects", projects)
     route("query", query)
     route("sync", sync)

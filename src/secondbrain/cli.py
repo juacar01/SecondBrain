@@ -1,4 +1,4 @@
-"""Punto de entrada: configurar, arrancar y mostrar la conexion MCP."""
+"""Punto de entrada: configurar, arrancar y los comandos de consulta."""
 
 from __future__ import annotations
 
@@ -6,19 +6,13 @@ import argparse
 import json
 import sys
 
-import truststore
-import uvicorn
-
-from secondbrain import __version__
-from secondbrain.app import HOST, create_app
+from secondbrain import __version__, client
 from secondbrain.config import DEFAULT_PORT, Config, load_config, save_config
-from secondbrain.semantic import FastEmbedder, SemanticIndex
-from secondbrain.store import SqliteStore
 
 
 def client_help(config: Config) -> str:
     generic = json.dumps({"mcpServers": {"secondbrain": {"url": config.url}}}, indent=2)
-    return (f"Claude Code:\n  claude mcp add --transport http secondbrain {config.url}\n\n"
+    return (f"Claude Code:\n  claude mcp add --scope user --transport http secondbrain {config.url}\n\n"
             f"Cursor y otros clientes con MCP por HTTP:\n{generic}\n")
 
 
@@ -49,6 +43,14 @@ def setup() -> Config:
 
 
 def serve(config: Config) -> None:
+    # importaciones aqui: los comandos de consulta no deben cargar el servidor
+    import truststore
+    import uvicorn
+
+    from secondbrain.app import HOST, create_app
+    from secondbrain.semantic import FastEmbedder, SemanticIndex
+    from secondbrain.store import SqliteStore
+
     truststore.inject_into_ssl()  # usa los certificados del sistema, como el navegador
     store = SqliteStore(config.database)
     semantic = None
@@ -66,16 +68,58 @@ def serve(config: Config) -> None:
         store.close()
 
 
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="secondbrain", description="Segundo cerebro local para las IA")
+    commands = parser.add_subparsers(dest="command", metavar="comando")
+
+    def add(name: str, help_text: str, project: bool = False, output: bool = True) -> argparse.ArgumentParser:
+        sub = commands.add_parser(name, help=help_text, description=help_text)
+        if project:
+            sub.add_argument("--project", "-p", default="", help="proyecto (por defecto, el de esta carpeta)")
+        if output:
+            sub.add_argument("--json", action="store_true", help="salida en JSON")
+        return sub
+
+    add("start", "configura la primera vez y arranca el servicio", output=False)
+    add("serve", "arranca el servicio", output=False)
+    add("setup", "vuelve a configurar", output=False)
+    add("mcp-config", "como conectar una IA", output=False)
+    add("projects", "lista los proyectos")
+    init = add("init", "registra la carpeta actual como proyecto")
+    init.add_argument("--name", default="", help="nombre del proyecto")
+    init.add_argument("--vault", action="store_true", help="crea ademas el vault en .SecondBrain/")
+    add("sync", "extrae e indexa lo que cambio", project=True)
+    query = add("query", "busca por palabras y significado", project=True)
+    query.add_argument("query", help="que buscar")
+    query.add_argument("--all", action="store_true", help="en todos los proyectos")
+    query.add_argument("--limit", type=int, default=8)
+    path = add("path", "camino entre dos elementos", project=True)
+    path.add_argument("source")
+    path.add_argument("target")
+    explain = add("explain", "que es un elemento y con que se relaciona", project=True)
+    explain.add_argument("name")
+    return parser
+
+
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="secondbrain")
-    parser.add_argument("command", nargs="?", default="start", choices=["start", "setup", "serve", "mcp-config"],
-                        help="start (por defecto): configura la primera vez y arranca")
-    command = parser.parse_args(argv).command
-    if command == "setup":
+    for stream in (sys.stdout, sys.stderr):  # los datos llevan acentos y otros alfabetos
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return
+    if args.command == "setup":
         setup()
         return
     config = load_config() or setup()
-    if command == "mcp-config":
+    if args.command == "mcp-config":
         print(client_help(config))
-        return
-    serve(config)
+    elif args.command in ("start", "serve"):
+        serve(config)
+    else:
+        try:
+            print(client.run(config, args.command, args))
+        except client.CommandError as exc:
+            print(exc, file=sys.stderr)
+            raise SystemExit(exc.code) from exc

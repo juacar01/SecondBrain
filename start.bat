@@ -16,5 +16,10 @@ echo Instalalo desde https://docs.astral.sh/uv/ y vuelve a ejecutar start.bat.
 pause
 exit /b 1
 :run
-call uv run --python 3.12 --no-dev secondbrain %*
+rem sin argumentos (doble clic) arranca el servicio
+if "%~1"=="" (
+  call uv run --python 3.12 --no-dev secondbrain start
+) else (
+  call uv run --python 3.12 --no-dev secondbrain %*
+)
 if errorlevel 1 pause

@@ -40,6 +40,24 @@ La extracción usa [graphify](https://pypi.org/project/graphifyy/), no gasta tok
 - No indexa archivos de más de 2 MB.
 - Al volver a sincronizar se conserva lo aportado por las IA.
 
+## Comandos
+
+Con el servicio arrancado, desde la carpeta de un proyecto:
+
+| Comando | Qué hace |
+|---|---|
+| `secondbrain init` | Registra la carpeta (`--vault` crea además el vault) |
+| `secondbrain sync` | Extrae e indexa |
+| `secondbrain query "..."` | Busca (`--all` en todos los proyectos) |
+| `secondbrain path A B` | Camino entre dos elementos |
+| `secondbrain explain X` | Qué es y con qué se relaciona |
+| `secondbrain projects` | Lista los proyectos |
+
+Admiten `--project nombre` y `--json`. No gastan tokens.
+
+En Windows, para usarlos desde cualquier carpeta añade al `PATH` la carpeta `bin` del repositorio
+(después de haber arrancado una vez con `start.bat`). En otros sistemas, `uv run secondbrain ...` desde el repositorio.
+
 ## Búsqueda
 
 `search` combina palabras y significado, así que admite preguntas en español. Usa un modelo local

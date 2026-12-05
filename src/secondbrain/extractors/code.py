@@ -37,8 +37,15 @@ def _line(location: Any) -> int:
     return int(match.group(1)) if match else 0
 
 
+def _inside(source_file: Any) -> str:
+    """Ruta relativa con `/`; vacia si apunta fuera del proyecto (el almacen la rechazaria)."""
+    path = str(source_file or "").replace("\\", "/")
+    outside = path.startswith("/") or re.match(r"[A-Za-z]:", path) or ".." in path.split("/")
+    return "" if outside else path
+
+
 def _kind(node: dict[str, Any], file_name: str) -> str:
-    label = node["label"]
+    label = str(node.get("label") or "")
     if node.get("node_kind"):
         return str(node["node_kind"])
     if file_name and label == file_name:
@@ -75,22 +82,25 @@ def convert(raw: dict[str, Any]) -> dict[str, Any]:
     """Traduce la salida de graphify al esquema de SecondBrain."""
     nodes: dict[str, dict[str, Any]] = {}
     for item in raw.get("nodes", []):
-        path = (item.get("source_file") or "").replace("\\", "/")
+        path = _inside(item.get("source_file"))
         file_name = path.rsplit("/", 1)[-1]
-        label = str(item["label"])
-        name = label.removeprefix(".").removesuffix("()") or label
+        label = str(item.get("label") or "")
+        # graphify puede dar elementos sin nombre (visto en C++): uno raro no debe tumbar la sincronizacion
+        name = label.removeprefix(".").removesuffix("()") or label or str(item["id"])
         nodes[item["id"]] = {
             "id": item["id"], "name": name, "kind": _kind(item, file_name),
             "qualname": f"{path}::{name}" if path else name,
             "source_type": "document" if item.get("file_type") == "document" else "code",
             "file_path": path, "start_line": _line(item.get("source_location")), "end_line": 0,
-            "signature": label if label != name else "", "doc": ""}
+            "signature": label if label and label != name else "", "doc": ""}
 
     edges: dict[tuple[str, str, str], dict[str, Any]] = {}
     pending: list[dict[str, str]] = []
     children: dict[str, set[str]] = defaultdict(set)
     for item in raw.get("edges", []):
         source, target, relation = item["source"], item["target"], item["relation"]
+        if not relation:
+            continue
         if source in nodes and target in nodes:
             confidence = item.get("confidence")
             edges[(source, target, relation)] = {

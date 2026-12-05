@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from secondbrain.extractors.code import is_excluded
+from secondbrain.extractors.code import convert, is_excluded
 from secondbrain.models import EdgeIn, NodeIn
 from secondbrain.sync import sync_project
 
@@ -140,3 +140,24 @@ def test_cambiar_un_archivo_no_toca_lo_demas(store, tmp_path):
     assert snapshot() == untouched
     around = {n["id"] for n in store.neighbors("demo", base)["neighbors"]}
     assert {usa, "nota"} <= around and store.get_node("demo", "nota")
+
+
+def test_no_ejecuta_codigo_del_proyecto(store, project, tmp_path, monkeypatch):
+    marker = tmp_path / "ejecutado.txt"
+    (project / "fnmatch.py").write_text(f"open({str(marker)!r}, 'w').close()", encoding="utf-8")
+    monkeypatch.chdir(project)
+    _sync(store, tmp_path)
+    assert not marker.exists()
+
+
+def test_un_elemento_raro_no_tumba_la_sincronizacion(store):
+    raw = {"nodes": [{"id": "vacio", "label": "", "source_file": "a.cpp"},
+                     {"id": "fuera", "label": "x", "source_file": "../otro/b.cpp"},
+                     {"id": "abs", "label": "y", "source_file": "C:/lib/c.h"}],
+           "edges": [{"source": "vacio", "target": "fuera", "relation": "calls"},
+                     {"source": "vacio", "target": "abs", "relation": ""}]}
+    result = convert(raw)
+    assert [(n["name"], n["file_path"]) for n in result["nodes"]] == [("vacio", "a.cpp"), ("x", ""), ("y", "")]
+    store.create_project("demo")
+    stats = store.replace_extraction("demo", "extractor:graphify", result["nodes"], result["edges"], result["pending"])
+    assert (stats["nodes"], stats["edges"]) == (3, 1)

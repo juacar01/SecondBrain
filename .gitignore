@@ -1,0 +1,14 @@
+data/
+.venv/
+__pycache__/
+.pytest_cache/
+*.db
+*.db-wal
+*.db-shm
+.env
+graphify-out/
+
+# pruebas de OCR: registros y paginas descargadas se quedan en local
+experiments/ocr/log_*.txt
+experiments/ocr/real/
+experiments/ocr/out_real/

@@ -1,0 +1,227 @@
+# SecondBrain: plan por fases
+
+Fecha: 2026-12-05. Estado: aprobado; en curso.
+
+## 1. Qué es
+
+Un servicio local que funciona como segundo cerebro para las IA: guarda el grafo, la documentación y el backlog de **varios proyectos**, y las IA lo usan por MCP. Se maneja además desde una web.
+
+## 2. Decisiones
+
+| Tema | Decisión | Estado |
+|---|---|---|
+| Grafo | Híbrido: extracción automática más aportes de las IA | Confirmado |
+| Acceso | Solo este PC (`127.0.0.1`) | Confirmado |
+| Docker | 100 % funcional sin él; si se activa, instala y configura contenedores, incluido el OCR | Confirmado |
+| OCR | Caja negra reemplazable | Confirmado |
+| Coste | 0 tokens de pago; el enriquecimiento con IA solo bajo petición | Confirmado |
+| Datos | **Un solo almacén activo, elegido en el configurador**: SQLite, o Neo4j + Qdrant en Docker. Sin copias entre ellos | Confirmado |
+| Primer arranque | Configurador que pregunta cómo funcionar y crea los contenedores si se elige Docker | Confirmado |
+| Copia de seguridad | Exportar y restaurar el cerebro completo para cambiar de PC | Confirmado |
+| Arranque | Por capas: `start.bat` (fase 1), inicio con la sesión de Windows (fase 3), icono en la bandeja en Rust/Tauri (fase 7) | Confirmado |
+| Ramas | `master` (estable), `develop` (integración), `feature/*` | Confirmado |
+| Lenguaje | Python 3.12, `uv` | Propuesto |
+| Distribución | Núcleo descargable desde el repo; extras como plugins | Confirmado |
+| Extracción de código | graphify como librería (versión fija), dentro del núcleo | Confirmado |
+
+## 3. Arquitectura
+
+```
+ IAs (Claude Code, Cursor...)      Navegador          CLI / hooks git
+          │ MCP /mcp                  │ web + API          │ API
+          └──────────────┬────────────┴────────────────────┘
+                         ▼
+              Servicio SecondBrain (127.0.0.1, único que escribe)
+              │            │              │               │
+        Almacén activo   Notas .md     Extractores     Cola de trabajos
+      SQLite + sqlite-vec y originales   (graphify,          │
+      o Neo4j + Qdrant                    Markdown)          ▼
+                                                    Conversor (proceso aparte)
+                                                    MarkItDown · DeepSeek · OCR CPU
+```
+
+Reglas de diseño:
+
+- **Un solo escritor.** CLI, hooks y vigilante llaman a la API; no abren la base de datos. SQLite en modo WAL.
+- **Una sola interfaz de almacén** (`Store`) con dos implementaciones. La misma batería de pruebas se ejecuta contra ambas. En modo Docker, la configuración y la cola de trabajos siguen en un SQLite local.
+- **Todo pertenece a un proyecto:** nodos, relaciones, fragmentos, notas, documentos y trabajos.
+- **Procedencia en cada relación:** `EXTRACTED`, `INFERRED` o `AMBIGUOUS`, más quién la creó (extractor o IA) y de qué fuente.
+- **Reindexar no borra lo aportado por las IA.** Cada extractor solo sustituye lo que él creó.
+- **Rutas relativas** a la carpeta de datos o a la raíz del proyecto, para poder moverlo.
+- **Modelo de embeddings registrado** (nombre y dimensión). Si cambia, hay que reindexar; el servicio no mezcla vectores.
+
+### Núcleo y plugins
+
+Quien descargue el repo obtiene un núcleo que funciona solo; lo demás se instala como plugins.
+
+| Pieza | Contenido | Necesita Docker |
+|---|---|---|
+| **Núcleo** | Servicio, MCP, web, SQLite con FTS5 y `sqlite-vec`, embeddings en CPU, notas, backlog, extracción de código en muchos lenguajes (graphify) y de Markdown (de RagData) | No |
+| Plugin `documents` | MarkItDown | No |
+| Plugin `ocr` | DeepSeek-OCR-2 o respaldo en CPU | Opcional |
+| Plugin `docker-store` | Neo4j (grafo) y Qdrant (vectores) como almacén en lugar de SQLite | Sí |
+
+Cada plugin declara qué requiere (paquetes, GPU, contenedores, descargas) y se activa o desactiva sin tocar el núcleo. La interfaz de plugins se define en la fase 1. Los plugins `documents` y `ocr` llegan en las fases 4 y 5; `docker-store`, en la 6.
+
+Estructura en disco:
+
+```
+SecondBrain/
+  src/secondbrain/   core/ api/ mcp/ extractors/ web/ mirror/
+  converter/         entorno propio del conversor
+  data/              secondbrain.db, projects/<nombre>/{notes,originals,inbox}, models/
+```
+
+Las notas viven por defecto en `data/projects/<nombre>/notes` y se pueden abrir con Obsidian. Cada proyecto puede apuntar en su lugar a un vault existente.
+
+## 4. Herramientas MCP (primera versión)
+
+| Grupo | Herramientas |
+|---|---|
+| Proyectos | `list_projects`, `create_project`, `sync_project` |
+| Consulta | `search`, `find_symbols`, `get_node`, `get_node_content`, `get_neighbors`, `shortest_path`, `god_nodes` |
+| Grafo | `upsert_nodes`, `upsert_edges`, `delete_nodes` |
+| Documentos | `create_note`, `append_to_note`, `read_note`, `ingest_file`, `ingest_text`, `job_status` |
+| Backlog | `add_backlog_task`, `update_task_status`, `list_backlog` |
+
+Las respuestas devuelven fragmentos y referencias, no documentos enteros, para gastar pocos tokens.
+
+## 5. Fases
+
+Cada fase termina cuando se cumple su criterio. No se empieza la siguiente sin él.
+
+### Configurador y copias de seguridad
+
+**Configurador** (primer arranque, en la web o la terminal; se puede volver a abrir):
+1. Comprueba Docker, GPU y espacio en disco.
+2. Pregunta el almacén (SQLite o Docker), el OCR (ninguno, CPU o DeepSeek) y la carpeta de datos.
+3. Muestra qué va a descargar y crear, pide confirmación y lo instala.
+4. Prueba la conexión y entrega la configuración MCP para cada cliente.
+
+**Copia de seguridad:** un archivo con formato propio, independiente del almacén, con proyectos, nodos, relaciones, fragmentos, notas, backlog, originales y configuración.
+- Restaurable en cualquiera de los dos modos; es también la forma de cambiar de uno a otro.
+- No incluye modelos ni contenedores (se vuelven a descargar) ni claves o contraseñas.
+- Los vectores se regeneran al restaurar si cambia el modelo.
+- Al restaurar en otro PC, pide las nuevas rutas de cada proyecto.
+- El código fuente de los proyectos no se incluye.
+
+### Fase 0. Base del proyecto
+- `git init`, `.gitignore` (ya excluye `data/`), proyecto `uv` con Python 3.12 y pruebas.
+- Versiones fijadas, incluida `sqlite-vec` (0.1.x).
+- **Hecho cuando:** las pruebas corren en limpio.
+
+### Fase 1. Núcleo y servicio MCP
+- Esquema SQLite: proyectos, nodos, relaciones, fragmentos, FTS5, vectores, enlaces pendientes y metadatos.
+- Consultas del grafo con CTE recursivas (vecinos, camino más corto, nodos centrales).
+- Servidor FastMCP por HTTP en `/mcp`. Herramientas de proyectos, consulta (texto) y grafo.
+- Comprobar: ciclo de vida de FastMCP montado en la aplicación web, y si valida la cabecera `Origin` (protege contra páginas web que intenten llamar al servicio local). Si no, añadirlo.
+- Guía de conexión para Claude Code y Cursor.
+- Interfaz `Store` y formato de copia de seguridad, para no atarse a SQLite.
+- Configurador básico en terminal (carpeta de datos y conexión MCP) y `start.bat`.
+- **Hecho cuando:** dos clientes conectados a la vez crean un proyecto, añaden nodos y relaciones y los encuentran, sin errores de bloqueo, y los datos siguen ahí tras reiniciar.
+
+### Fase 2. Extracción, notas y búsqueda
+- Adaptador de graphify (`extract`) a nuestro esquema, conservando la confianza. Se fija la versión, porque su API interna puede cambiar.
+- Primero verificar con un proyecto grande en C++ y TypeScript que la salida sirve.
+- Exclusiones por proyecto: código de terceros, `node_modules`, compilados, worktrees.
+- Notas Markdown, `[[wikilinks]]`, `code_refs` y backlog portados de RagData.
+- Embeddings con FastEmbed y búsqueda híbrida (FTS5 más vectores).
+- Sincronización incremental por hash, hooks de git y vigilante.
+- Exportar y restaurar el cerebro, con reasignación de rutas.
+- Carpetas de lectura limitadas a las raíces registradas de cada proyecto.
+- **Hecho cuando:** un proyecto Python y uno C++/TypeScript se indexan; cambiar un archivo actualiza solo ese archivo **sin perder las relaciones entrantes** ni lo aportado por las IA; una copia restaurada en otra carpeta contiene lo mismo; la búsqueda en español devuelve el fragmento esperado en un conjunto de preguntas de prueba.
+
+### Fase 3. Web
+- Proyectos, buscador, visor del grafo, notas, backlog y estado de trabajos.
+- Librería del grafo incluida en el proyecto, sin CDN.
+- Opción de arranque automático con la sesión de Windows.
+- Con grafos grandes se muestra por comunidades o por vecindad, no todo a la vez.
+- **Hecho cuando:** se puede registrar un proyecto, indexarlo y explorarlo sin usar la terminal.
+
+### Fase 4. Conversor: archivos con texto
+- Caja negra con contrato `archivo → Markdown + informe` (motor por página, avisos, errores).
+- MarkItDown para Office, HTML, EPUB y PDF con texto. Sin servicios en la nube.
+- Cola en segundo plano, carpeta `inbox`, subida por web y `ingest_file`.
+- Se conserva el original; cada fragmento enlaza con su página.
+- **Hecho cuando:** un Word, un Excel y un PDF digital quedan buscables con enlace al original.
+
+### Fase 5. Conversor: OCR
+- Proceso aparte con DeepSeek-OCR-2 en 4 bits. Carga cuando hace falta y libera la tarjeta al quedar inactivo.
+- PDF a imágenes por página (evaluar `pypdfium2`; revisar la licencia de PyMuPDF antes de usarlo, porque creo que es AGPL).
+- Detección de páginas sin texto y botón "convertir con OCR".
+- Limpiar etiquetas de posición (guardar las coordenadas) y adaptar las tablas.
+- Marcar el texto como OCR y avisar de imágenes con poca resolución.
+- **Seguridad:** siempre `eval_mode=True, save_results=False`; nunca evaluar la salida del modelo. Código del modelo fijado a la revisión revisada.
+- Descarga opcional (unos 12 GB).
+- Comparar RapidOCR y Florence-2 en CPU con las mismas páginas y elegir el respaldo.
+- **Hecho cuando:** las páginas de `experiments/ocr` se procesan desde el servicio con resultados equivalentes, y sin tarjeta NVIDIA funciona el respaldo.
+
+### Fase 6. Modo Docker
+- **Primero una prueba:** acceso a la RTX 5060 desde un contenedor (Docker Desktop con WSL2). No probado todavía.
+- Implementación de `Store` sobre Neo4j y Qdrant.
+- Contenedores para Neo4j, Qdrant y el conversor (el mismo código y la misma pila de la fase 5). Puertos y nombres distintos a los de RagData.
+- Configurador completo, con la opción Docker. Si Docker no responde en ese modo, el servicio lo avisa y no cambia de almacén por su cuenta.
+- **Hecho cuando:** la batería de pruebas pasa en los dos almacenes y una copia hecha en un modo se restaura en el otro.
+
+### Fase 7. Portable y extras
+- Empaquetado para Windows (el modelo de OCR queda aparte) e icono en la bandeja (Rust/Tauri) que arranca y vigila el servicio.
+- Copias programadas, exportar un solo proyecto, relaciones entre proyectos.
+- **Hecho cuando:** la carpeta se copia a otra ruta o PC y arranca con sus datos.
+
+## 6. Qué se reutiliza de RagData
+
+| Archivo | Uso |
+|---|---|
+| `models.py` | Base del esquema; añadir procedencia y confianza |
+| `parsers/obsidian.py` | Se porta |
+| `parsers/python_ast.py` | Se sustituye por graphify (queda como referencia) |
+| `vault_ops.py` | Notas y backlog, casi tal cual |
+| `indexer.py` | Sincronización y enlazado, corregidos |
+| `store/neo4j_store.py` | Consultas reescritas en SQL; se reutiliza en el almacén Docker |
+| `store/qdrant_store.py` | Se reutiliza en el almacén Docker |
+| `tests/test_parsers.py`, `test_vault_ops.py` | Se portan |
+
+Problemas vistos al leer RagData (no ejecutados) que no hay que heredar:
+
+1. **Relaciones perdidas:** al cambiar un archivo se borran sus nodos con las relaciones entrantes, y solo se recalculan las de los archivos modificados. Solución: guardar los enlaces pendientes.
+2. **Llamadas por nombre:** una llamada se enlaza con todos los símbolos que se llamen igual. Marcarlas `AMBIGUOUS`.
+3. **Embeddings:** `intfloat/multilingual-e5-small` no aparece entre los modelos de FastEmbed 0.9.1 instalado en RagData, así que su configuración por defecto probablemente falle.
+
+Embeddings propuestos para SecondBrain: `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (384 dimensiones, 0,22 GB). Se valida en la fase 2.
+
+### Dependencia de graphify
+
+Es una dependencia (paquete `graphifyy`, Apache 2.0; probado instalado: 0.9.108). Se acota así:
+
+- Solo `extractors/` la importa, detrás de una interfaz propia `Extractor`.
+- Versión fijada en el archivo de bloqueo; actualizar solo tras pasar las pruebas de extracción.
+- El grafo se guarda en nuestro esquema: quitar graphify no afecta a los datos ya guardados.
+- Plan de salida: copiar su código respetando la licencia, o escribir extractores propios sobre tree-sitter.
+- Probado el 2026-12-05 (0.9.108): `graphify.extract.extract(paths, cache_root=...)` sobre un `.cpp` y un `.ts` devolvió nodos y relaciones `contains`, `method` y `calls`, marcadas `EXTRACTED`.
+- `cache_root` debe apuntar dentro de `data/`, para no escribir en los proyectos analizados.
+- Licencia: Apache 2.0 con partes MIT. Si se redistribuye su código, incluir `LICENSE`, `LICENSE-MIT` y `NOTICE`, y señalar los archivos modificados.
+
+## 7. Mediciones disponibles
+
+| Medida | Resultado |
+|---|---|
+| `sqlite-vec`, 50.000 vectores aleatorios de 384 dim. | 43 ms global, 9 ms por proyecto |
+| DeepSeek 4 bits, páginas reales | 19 a 42 s por página |
+| VRAM reservada (pico) | 4,9 GiB de 8 |
+| Impresos claros | Cerca del 98-99 % de las palabras |
+| Tabla densa a baja resolución | 4 cifras erróneas y cabecera descuadrada |
+| Mecanografiado defectuoso | Cerca del 70 % |
+
+Detalle en [`experiments/ocr/README.md`](../experiments/ocr/README.md). Las páginas reales no se incluyen en el repositorio.
+
+## 8. Riesgos
+
+| Riesgo | Respuesta |
+|---|---|
+| Dos almacenes divergen en comportamiento | Interfaz única y las mismas pruebas para ambos |
+| La GPU no se ve desde Docker | Prueba al inicio de la fase 6; el OCR local sigue sirviendo |
+| Falta VRAM con OBS u otros programas | Carga bajo demanda, aviso y respaldo en CPU |
+| graphify cambia su API | Versión fija y adaptador aislado |
+| `sqlite-vec` es 0.1.x y compara todo contra todo | Versión fija; restaurar en modo Docker con Qdrant si crece |
+| Cifras mal leídas por OCR | Original siempre disponible y texto marcado |
+| Proyectos con mucho código de terceros | Exclusiones por proyecto antes de indexar |

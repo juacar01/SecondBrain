@@ -1,0 +1,9 @@
+Informe de situación del proyecto
+El niño pidió información sobre la canalización de señales antes de la reunión del miércoles. Según el informe técnico, la migración quedó aplazada hasta septiembre.
+¿Cuántos usuarios se registraron? Exactamente 1.284, un 37,5 % más que el año anterior. La facturación ascendió a 48.907,15 € con un margen del 12 %.
+Además, el equipo decidió documentar cada decisión de arquitectura: autenticación, caché, índices y copias de seguridad. Pingüinos y cigüeñas son solo nombres en clave.
+Módulo Responsable Horas Coste
+Indexador Begoña Ibáñez 42 1.890,00
+Conversor Julián Peña 17 765,50
+Servidor MCP Iñaki Muñoz 63 2.835,75
+Interfaz web Sofía Núñez 28 1.260,00

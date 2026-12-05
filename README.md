@@ -2,7 +2,7 @@
 
 Segundo cerebro local para las IA: grafo, documentación y backlog de varios proyectos, accesible por MCP y por web.
 
-En desarrollo (fase 1: núcleo y servidor MCP). El diseño y las fases están en [`docs/PLAN.md`](docs/PLAN.md).
+En desarrollo. Disponible: núcleo y servidor MCP (fase 1). El diseño y las fases están en [`docs/PLAN.md`](docs/PLAN.md).
 
 ## Arrancar
 
@@ -14,8 +14,10 @@ El servicio solo escucha en `127.0.0.1`.
 ## Conectar una IA
 
 ```
-claude mcp add --transport http secondbrain http://127.0.0.1:8765/mcp
+claude mcp add --scope user --transport http secondbrain http://127.0.0.1:8765/mcp
 ```
+
+Con `--scope user` queda disponible en todos tus proyectos. El servicio tiene que estar arrancado.
 
 Otros clientes con MCP por HTTP:
 
@@ -23,7 +25,7 @@ Otros clientes con MCP por HTTP:
 { "mcpServers": { "secondbrain": { "url": "http://127.0.0.1:8765/mcp" } } }
 ```
 
-Todavía no se ha probado con Claude Code ni Cursor; las pruebas usan el cliente de FastMCP.
+Probado con Claude Code. Cursor sin probar.
 
 ## Problema conocido: `peer unexpectedly closed connection`
 
@@ -35,7 +37,9 @@ cambiar la ruta no basta (se sospecha de la protección web del antivirus, sin c
 uv run --python 3.12 --no-project python scripts/diagnostico_red.py
 ```
 
-Si indica `ALTERADA`, revisa las exclusiones del antivirus o proxy para `127.0.0.1`.
+Si indica `ALTERADA`, no siempre afecta: en el equipo de desarrollo Claude Code funciona y el cliente de
+FastMCP (usado por las pruebas) falla. Si tu cliente falla, revisa las exclusiones del antivirus o proxy
+para `127.0.0.1`.
 
 ## Desarrollo
 

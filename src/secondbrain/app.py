@@ -1,0 +1,23 @@
+"""Aplicacion HTTP: MCP en /mcp y estado en /health."""
+
+from __future__ import annotations
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+
+from secondbrain import __version__
+from secondbrain.mcp_server import build_mcp
+from secondbrain.store import Store
+
+HOST = "127.0.0.1"  # solo este equipo
+
+
+def create_app(store: Store):
+    mcp = build_mcp(store)
+
+    @mcp.custom_route("/health", methods=["GET"])
+    async def health(_: Request) -> JSONResponse:
+        return JSONResponse({"status": "ok", "version": __version__})
+
+    # Rechaza peticiones con Host u Origin ajenos (webs que intenten llamar al servicio local).
+    return mcp.http_app(path="/mcp", host_origin_protection=True)

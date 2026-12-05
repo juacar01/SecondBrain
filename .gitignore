@@ -12,3 +12,4 @@ graphify-out/
 experiments/ocr/log_*.txt
 experiments/ocr/real/
 experiments/ocr/out_real/
+secondbrain.local.json

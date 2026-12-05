@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -28,9 +29,13 @@ def _run_extractor(root: str, cache_dir: Path) -> dict[str, Any]:
     with tempfile.TemporaryDirectory() as tmp:
         output, log = Path(tmp) / "salida.json", Path(tmp) / "registro.txt"
         with log.open("w", encoding="utf-8") as stream:
+            # Desde una carpeta vacia y sin la carpeta actual en las rutas de importacion: un archivo del
+            # proyecto analizado (p. ej. `fnmatch.py`) nunca debe poder ejecutarse.
             process = subprocess.run(
-                [sys.executable, "-m", "secondbrain.extractors.code", root, str(cache_dir), str(output)],
-                stdout=stream, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=TIMEOUT_SECONDS)
+                [sys.executable, "-P", "-m", "secondbrain.extractors.code", root, str(cache_dir.resolve()),
+                 str(output)],
+                cwd=tmp, env=os.environ | {"PYTHONSAFEPATH": "1"}, stdout=stream, stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL, timeout=TIMEOUT_SECONDS)
         if process.returncode != 0 or not output.is_file():
             tail = log.read_text(encoding="utf-8", errors="replace")[-1500:]
             raise RuntimeError(f"La extraccion fallo (codigo {process.returncode}):\n{tail}")

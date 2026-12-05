@@ -72,9 +72,10 @@ def _tasks(vault: Vault) -> list[dict[str, Any]]:
             continue
         meta = split_frontmatter(path.read_text(encoding="utf-8-sig"))[0]
         status = str(meta.get("status") or "")
+        heading = re.search(r"(?m)^# (?:BL-\d+\s*[:·-]\s*)?(.+)$", path.read_text(encoding="utf-8-sig"))
         priority = str(meta.get("priority") or "")
         tasks.append({"id": f"BL-{int(match.group(1)):03d}", "number": int(match.group(1)), "path": path,
-                      "title": _one_line(meta.get("title") or path.stem), "note": path.stem,
+                      "title": _one_line(meta.get("title") or (heading.group(1) if heading else path.stem)), "note": path.stem,
                       "status": status if status in STATUSES else "Backlog",
                       "priority": priority if priority in PRIORITIES else "P2",
                       "category": _one_line(meta.get("category") or ""), "area": _one_line(meta.get("area") or ""),
@@ -201,8 +202,9 @@ def update_task(vault: Vault, task_id: str, status: str = "", done: str = "", fo
 
 
 def list_tasks(vault: Vault, status: str = "") -> list[dict[str, Any]]:
-    """Sirve tambien para leer un backlog generado; en otros vaults se lee con read_note."""
-    _require_managed(vault)
+    """Solo lee, asi que sirve tambien en un vault que ya existia y use la misma carpeta de tareas."""
+    if not vault.managed and not (vault.path / TASKS).is_dir():
+        raise ValueError(f"Este vault no tiene {TASKS}: consulta sus tareas con search o read_note")
     return [{k: t[k] for k in ("id", "title", "status", "priority", "category", "area", "progress")}
             | {"note": f"{TASKS}/{t['note']}.md"}
             for t in _tasks(vault) if (t["status"] == status if status else t["status"] != "Done")]

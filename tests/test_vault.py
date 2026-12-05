@@ -73,6 +73,24 @@ def test_conserva_saltos_de_linea_y_bom(project, tmp_path):
     assert path.read_bytes() == b"\xef\xbb\xbf# W\r\nuno\r\n\r\ndos\r\n"
 
 
+def test_notas_largas_secciones_estables_y_fechas(store, project):
+    notes.init_vault(project)
+    made = notes.create_note(project, "Larga", "## Fin\n" + "palabra " * 3000, "nota")
+    first = notes.read_note(project, made["path"])
+    rest = notes.read_note(project, made["path"], first["next_offset"])
+    assert len(first["content"]) == 8000 and rest["content"]
+    reindex_notes(store, "miapp")
+    section = next(r["id"] for r in store.list_nodes("miapp", "extractor:notes") if r["id"].endswith("#Fin"))
+    path = find_vault(project["root_path"]).path / made["path"]
+    path.write_text(path.read_text(encoding="utf-8").replace("## Fin", "## Antes\nnuevo\n\n## Fin"), encoding="utf-8")
+    reindex_notes(store, "miapp")
+    assert store.get_node("miapp", section)
+    vault = find_vault(project["root_path"])
+    task = backlog.add_task(vault, "Fechas")
+    backlog.update_task(vault, task["id"], status="Ready")
+    assert f"updated: {date.today()}\n" in (vault.path / task["path"]).read_text(encoding="utf-8")
+
+
 def test_backlog(store, project):
     notes.init_vault(project)
     vault = find_vault(project["root_path"])
@@ -116,4 +134,18 @@ def test_un_vault_existente_no_se_reorganiza(store, project, tmp_path):
         with pytest.raises(ValueError):
             action()
     assert _snapshot(root) == before
-    assert notes.create_note(project, "Mi nota", "y", folder="00-Dashboard")["path"] == "00-Dashboard/Mi nota.md"
+    own = "---\ntype: adr\ncreated: 2026-01-02\n---\n\n# Mia\n"
+    made = notes.create_note(project, "", own, path="00-Dashboard/ADR-0007-mia")
+    assert (root / "vault" / made["path"]).read_text(encoding="utf-8") == own
+    with pytest.raises(ValueError, match="ya existe"):
+        notes.create_note(project, "", own, path="00-Dashboard/ADR-0007-mia")
+    with pytest.raises(ValueError, match="no existe"):
+        notes.create_note(project, "", own, path="Carpeta-nueva/x")
+
+    (root / "vault" / "00-Dashboard" / "Backlog").mkdir()
+    (root / "vault" / "00-Dashboard" / "Backlog" / "BL-009-algo.md").write_text(
+        "---\nstatus: Ready\npriority: P1\n---\n\n# BL-009: Algo pendiente\n", encoding="utf-8")
+    assert [(t["id"], t["title"], t["status"]) for t in backlog.list_tasks(vault)] == [
+        ("BL-009", "Algo pendiente", "Ready")]
+    with pytest.raises(ValueError):
+        backlog.update_task(vault, "BL-009", status="Done")

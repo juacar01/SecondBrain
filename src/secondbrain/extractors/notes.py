@@ -90,9 +90,12 @@ def extract_notes(vault: Path, root: Path, code_nodes: list[dict[str, Any]]) -> 
         summary = "; ".join(f"{k}: {', '.join(_list(meta[k]))}" for k in SUMMARY_KEYS if meta.get(k))
         kind = str(meta.get("type") or meta.get("tipo") or "note")
         nodes.append(_node(note_id, path.stem, kind, relative, 1, total, title, f"{summary}\n{body.strip()}".strip()))
-        for index, (heading, start, end, content) in enumerate(parts):
+        seen: dict[str, int] = defaultdict(int)
+        for heading, start, end, content in parts:
+            # por titulo y no por linea: insertar texto arriba no debe cambiar los identificadores
+            seen[heading] += 1
             if content:
-                section_id = f"{note_id}#{start}"
+                section_id = f"{note_id}#{heading[:120]}" + (f"~{seen[heading]}" if seen[heading] > 1 else "")
                 nodes.append(_node(section_id, heading, "section", relative, start, end, path.stem, content))
                 link(note_id, section_id, "contains")
         for name in [path.stem, *_list(meta.get("aliases"))]:

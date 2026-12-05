@@ -62,7 +62,10 @@ def build_mcp(store: Store, data_dir: Path) -> FastMCP:
         """Escribe en el vault y reindexa las notas, en un hilo."""
         def run() -> dict[str, Any]:
             result = action()
-            reindex_notes(store, project)
+            try:
+                reindex_notes(store, project)
+            except Exception as exc:  # lo escrito ya esta en disco: no repetir la escritura
+                result["warning"] = f"Guardado, pero no se pudo reindexar ({exc}). Usa sync_project"
             return result
         return await anyio.to_thread.run_sync(run)
 
@@ -72,15 +75,16 @@ def build_mcp(store: Store, data_dir: Path) -> FastMCP:
         return await _write(project, lambda: notes.init_vault(store.get_project(project)))
 
     @mcp.tool
-    async def create_note(project: str, title: str, content: str, kind: str = "nota", folder: str = "",
-                          code_refs: list[str] | None = None) -> dict[str, Any]:
+    async def create_note(project: str, content: str, title: str = "", kind: str = "nota", folder: str = "",
+                          code_refs: list[str] | None = None, path: str = "") -> dict[str, Any]:
         """Crea una nota. kind: decision, requisito, arquitectura, guia, prueba, recurso, bitacora, nota.
 
         code_refs son rutas o simbolos que la nota documenta. Enlaza otras notas con [[nombre]].
-        Una segunda bitacora del mismo dia se anade a la existente.
+        Una segunda bitacora del mismo dia se anade a la existente. En un vault que ya existia, sigue las
+        normas del proyecto y pasa path y content completo (con sus propiedades): se escribe tal cual.
         """
         return await _write(project, lambda: notes.create_note(
-            store.get_project(project), title, content, kind, folder, code_refs))
+            store.get_project(project), title, content, kind, folder, code_refs, path))
 
     @mcp.tool
     async def append_to_note(project: str, note: str, content: str, heading: str = "") -> dict[str, Any]:
@@ -88,9 +92,9 @@ def build_mcp(store: Store, data_dir: Path) -> FastMCP:
         return await _write(project, lambda: notes.append_to_note(store.get_project(project), note, content, heading))
 
     @mcp.tool
-    def read_note(project: str, note: str) -> dict[str, Any]:
-        """Lee una nota por su ruta relativa al vault."""
-        return notes.read_note(store.get_project(project), note)
+    def read_note(project: str, note: str, offset: int = 0) -> dict[str, Any]:
+        """Lee una nota por su ruta relativa al vault; si es larga, sigue desde next_offset."""
+        return notes.read_note(store.get_project(project), note, offset)
 
     @mcp.tool
     async def add_backlog_task(project: str, title: str, priority: str = "P2", category: str = "feature",

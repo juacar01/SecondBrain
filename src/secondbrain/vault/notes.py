@@ -96,21 +96,33 @@ def _next_number(folder: Path, prefix: str) -> int:
     return max(numbers, default=0) + 1
 
 
+def _create_verbatim(vault: Vault, relative: str, content: str) -> dict[str, Any]:
+    """En un vault que ya existia mandan sus normas: ruta y texto tal como llegan."""
+    if not relative or not content.strip():
+        folders = sorted(p.name for p in vault.path.iterdir() if p.is_dir() and not p.name.startswith("."))
+        raise ValueError("Este vault ya existia: sigue las normas del proyecto (CLAUDE.md, AGENTS.md o su guia)"
+                         f" e indica path (ruta de la nota) y content completo. Carpetas: {folders}")
+    path = writer.note_path(vault, relative)
+    if not path.parent.is_dir():
+        raise ValueError("La carpeta no existe en este vault: no se crean carpetas nuevas")
+    with writer.locks[vault.path]:
+        writer.write(path, content.rstrip() + "\n")
+    return {"path": path.relative_to(vault.path).as_posix(), "link": f"[[{path.stem}]]"}
+
+
 def create_note(project: dict[str, Any], title: str, content: str, kind: str = "nota", folder: str = "",
-                code_refs: list[str] | None = None) -> dict[str, Any]:
+                code_refs: list[str] | None = None, path: str = "") -> dict[str, Any]:
     vault = require_vault(project)
     title = " ".join(title.split())
     writer.check_secrets(title, content, *(code_refs or []))
+    if not vault.managed:
+        return _create_verbatim(vault, path, content)
+    if path:
+        raise ValueError("En este vault la ruta se genera sola: usa title, kind y folder")
     kind = kind.strip().lower() or "nota"
     if kind not in KINDS:
         raise ValueError(f"Tipo no valido: {kind}. Usa uno de: {', '.join(KINDS)}")
     default_folder, prefix, digits = KINDS[kind]
-    if not vault.managed:
-        # en un vault que ya existia no se inventan carpetas ni numeraciones
-        if not folder or not (vault.path / folder).is_dir():
-            options = sorted(p.name for p in vault.path.iterdir() if p.is_dir() and not p.name.startswith("."))
-            raise ValueError(f"Este vault ya existia: indica folder con una carpeta suya: {options}")
-        prefix = ""
     folder = folder.strip("/") or default_folder
     with writer.locks[vault.path]:
         heading = title
@@ -148,11 +160,13 @@ def append_to_note(project: dict[str, Any], note: str, content: str, heading: st
     return {"path": path.relative_to(vault.path).as_posix()}
 
 
-def read_note(project: dict[str, Any], note: str) -> dict[str, Any]:
+def read_note(project: dict[str, Any], note: str, offset: int = 0) -> dict[str, Any]:
     vault = require_vault(project)
     path = writer.note_path(vault, note)
     if not path.is_file():
         raise ValueError(f"No existe la nota '{note}'")
     text, _ = writer.read(path)
-    return {"path": path.relative_to(vault.path).as_posix(), "content": text[:MAX_READ_CHARS],
-            "truncated": len(text) > MAX_READ_CHARS}
+    offset = max(0, offset)
+    end = offset + MAX_READ_CHARS
+    return {"path": path.relative_to(vault.path).as_posix(), "content": text[offset:end],
+            "next_offset": end if len(text) > end else None}

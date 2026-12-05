@@ -6,6 +6,7 @@ import json
 import os
 import re
 import threading
+import time
 import unicodedata
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
@@ -80,19 +81,35 @@ def write(path: Path, text: str, previous: bytes | None = None) -> None:
     else:
         encoded = text.encode("utf-8")
     path.parent.mkdir(parents=True, exist_ok=True)
+    if previous is None and path.exists():
+        raise ValueError(f"'{path.name}' ya existe: leela con read_note o amplia con append_to_note")
     temp = path.with_name(f".{path.stem[:40]}.{os.getpid()}.tmp")
     temp.write_bytes(encoded)
     try:
         current = path.read_bytes() if path.exists() else None
         if current != previous:
-            raise ValueError(f"'{path.name}' cambio mientras se escribia o ya existe: vuelve a intentarlo")
-        os.replace(temp, path)
+            raise ValueError(f"'{path.name}' cambio mientras se escribia: leela de nuevo antes de repetir")
+        _replace(temp, path)
     finally:
         temp.unlink(missing_ok=True)
 
 
+def _replace(temp: Path, path: Path) -> None:
+    """En Windows un antivirus o la sincronizacion pueden retener el archivo un instante."""
+    for attempt in range(5):
+        try:
+            os.replace(temp, path)
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.2 * (attempt + 1))
+
+
 def yaml_value(value: Any) -> str:
-    """JSON es YAML valido: evita sorpresas con `:`, `#` o comillas."""
+    """JSON es YAML valido: evita sorpresas con `:`, `#` o comillas. Las fechas, sin comillas."""
+    if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return value
     return json.dumps(value, ensure_ascii=False)
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import urllib.error
 import urllib.request
 from typing import Any
@@ -20,14 +21,38 @@ class CommandError(Exception):
         self.code = code
 
 
+def _opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))  # nunca por un proxy
+
+
+def port_owner(port: int) -> str:
+    """'libre', 'secondbrain' u 'otro' programa escuchando en el puerto."""
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+    except OSError:
+        return "libre"
+    try:
+        with _opener().open(f"http://127.0.0.1:{port}/health", timeout=5) as response:
+            body = json.load(response)
+        return "secondbrain" if body.get("status") == "ok" and "version" in body else "otro"
+    except (OSError, ValueError, AttributeError):
+        return "otro"
+
+
+def occupied_message(port: int) -> str:
+    return (f"El puerto {port} lo usa otro programa, no SecondBrain. Cierralo, o cambia el puerto con "
+            "'start.bat setup' y vuelve a registrar el servicio en tus IA")
+
+
 def call(config: Config, command: str, body: dict[str, Any], timeout: float = 60) -> Any:
     request = urllib.request.Request(f"http://127.0.0.1:{config.port}/api/{command}",
                                      json.dumps(body).encode(), {"Content-Type": "application/json"})
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # nunca por un proxy
     try:
-        with opener.open(request, timeout=timeout) as response:
+        with _opener().open(request, timeout=timeout) as response:
             return json.load(response)["result"]
     except urllib.error.HTTPError as exc:
+        if port_owner(config.port) == "otro":
+            raise CommandError(occupied_message(config.port), NOT_RUNNING) from exc
         try:
             detail = json.load(exc)
         except ValueError:
@@ -35,6 +60,8 @@ def call(config: Config, command: str, body: dict[str, Any], timeout: float = 60
         lines = [detail.get("error", f"Error {exc.code}")]
         lines += [f"  {c['id']}  ({c['kind']}, {_where(c)})" for c in detail.get("candidates", [])]
         raise CommandError("\n".join(lines), AMBIGUOUS if "candidates" in detail else 1) from exc
+    except (ValueError, KeyError, TypeError) as exc:  # respondio algo que no es nuestro JSON
+        raise CommandError(occupied_message(config.port), NOT_RUNNING) from exc
     except (urllib.error.URLError, ConnectionError, TimeoutError) as exc:
         raise CommandError(f"El servicio no responde en el puerto {config.port}: arrancalo con start.bat",
                            NOT_RUNNING) from exc

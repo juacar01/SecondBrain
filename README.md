@@ -55,6 +55,8 @@ Con el servicio arrancado, desde la carpeta de un proyecto:
 
 Admiten `--project nombre` y `--json`. No gastan tokens.
 
+Si otro programa usa el puerto 8765, SecondBrain lo avisa: cámbialo con `start.bat setup`.
+
 En Windows, para usarlos desde cualquier carpeta añade al `PATH` la carpeta `bin` del repositorio
 (después de haber arrancado una vez con `start.bat`). En otros sistemas, `uv run secondbrain ...` desde el repositorio.
 

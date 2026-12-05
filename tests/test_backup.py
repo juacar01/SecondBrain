@@ -4,6 +4,7 @@ import io
 import json
 import shutil
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -112,6 +113,12 @@ def test_comandos_de_copia(tmp_path):
         ok(one, work / "App", "sync")
         assert "Copia creada" in ok(one, work, "backup", "copia.zip")
         assert run(one, work, "backup", "copia.zip").returncode == 1  # no sobrescribe
+        inside = run(one, work / "App", "backup", "dentro.zip")
+        assert inside.returncode == 1 and "--aqui" in inside.stderr and not (work / "App" / "dentro.zip").exists()
+        ok(one, work / "App", "backup", "dentro.zip", "--aqui")
+        (work / "App" / "dentro.zip").unlink()
+        by_default = json.loads(ok(one, work / "App", "backup", "--json"))
+        assert Path(by_default["file"]).parent.name == "backups" and not list((work / "App").glob("*.zip"))
     finally:
         one.stop()
     shutil.move(work / "App", tmp_path / "movido")
@@ -125,3 +132,9 @@ def test_comandos_de_copia(tmp_path):
         assert "a.py" in ok(two, tmp_path / "movido", "query", "uno")
     finally:
         two.stop()
+
+
+def test_avisa_de_notas_demasiado_grandes(tmp_path, monkeypatch):
+    old, _, _ = build(tmp_path)
+    monkeypatch.setattr(backup, "MAX_FILE_BYTES", 10)
+    assert backup.create(old)[1]["skipped"] > 0

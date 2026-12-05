@@ -112,12 +112,20 @@ def _render(command: str, result: Any) -> str:
 
 
 def _backup(config: Config, args: Any) -> str:
-    target = Path(args.file or f"secondbrain-{datetime.now():%Y%m%d-%H%M%S}.zip").resolve()
+    name = f"secondbrain-{datetime.now():%Y%m%d-%H%M%S}.zip"
+    # por defecto en la carpeta de datos: la copia lleva TODOS los proyectos y no debe acabar en el git de uno
+    target = Path(args.file).resolve() if args.file else (config.data_dir / "backups" / name).resolve()
+    for project in call(config, "projects", {}):
+        root = project["root_path"]
+        if args.file and not args.aqui and root and target.is_relative_to(Path(root).resolve()):
+            raise CommandError(f"Ese destino esta dentro del proyecto '{project['name']}' y la copia lleva "
+                               "todos tus proyectos. Elige otra carpeta, o anade --aqui")
     if target.exists():
         raise CommandError(f"Ya existe {target}: indica otro nombre")
     result = call(config, "backup", {}, timeout=600)
     data = base64.b64decode(result.pop("archive"))
     try:
+        target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("xb") as stream:
             stream.write(data)
     except OSError as exc:
@@ -127,7 +135,8 @@ def _backup(config: Config, args: Any) -> str:
         return json.dumps(result, ensure_ascii=False)
     return (f"Copia creada: {target} ({len(data) / 1e6:.1f} MB)\n"
             f"{result['projects']} proyectos, {result['nodes']} nodos, {result['files']} archivos de notas.\n"
-            "Contiene tus notas y aportes: guardala como algo privado. No incluye codigo ni modelos.")
+            + (f"AVISO: {result['skipped']} notas de mas de 2 MB no entran en la copia.\n" if result["skipped"] else "")
+            +             "Contiene tus notas y aportes: guardala como algo privado. No incluye codigo ni modelos.")
 
 
 def _restore(config: Config, args: Any) -> str:

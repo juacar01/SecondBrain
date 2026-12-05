@@ -24,21 +24,24 @@ MAX_FILE_BYTES = 2_000_000
 SMALL_FILES = (f"{HOME_DIR}/{PROJECT_FILE}", f"{HOME_DIR}/aportes.jsonl")
 
 
-def _project_files(root: Path) -> tuple[str, list[Path]]:
-    """(carpeta del vault, archivos): notas del vault y los dos archivos de .SecondBrain."""
+def _project_files(root: Path) -> tuple[str, list[Path], int]:
+    """(carpeta del vault, archivos, notas omitidas por tamano)."""
+    skipped = 0
     files = [root / name for name in SMALL_FILES if (root / name).is_file()]
     vault = find_vault(root)
     if not vault:
-        return "", files
+        return "", files, 0
     for folder, dirs, names in os.walk(vault.path):
         dirs[:] = [d for d in dirs if not d.startswith(".")]
         for name in names:
             path = Path(folder) / name
             if (name.lower().endswith(".md") and path.resolve().is_relative_to(root)
-                    and not SENSITIVE_RE.search(path.relative_to(root).as_posix())
-                    and path.stat().st_size <= MAX_FILE_BYTES):
-                files.append(path)
-    return vault.path.relative_to(root).as_posix(), files
+                    and not SENSITIVE_RE.search(path.relative_to(root).as_posix())):
+                if path.stat().st_size <= MAX_FILE_BYTES:
+                    files.append(path)
+                else:
+                    skipped += 1
+    return vault.path.relative_to(root).as_posix(), files, skipped
 
 
 def create(store: Store) -> tuple[bytes, dict[str, Any]]:
@@ -46,7 +49,7 @@ def create(store: Store) -> tuple[bytes, dict[str, Any]]:
     manifest: dict[str, Any] = {"format": FORMAT, "version": __version__,
                                 "created": datetime.now(timezone.utc).isoformat(timespec="seconds"), "projects": []}
     buffer = io.BytesIO()
-    total = 0
+    total = skipped = 0
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("records.jsonl", "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records))
         for index, project in enumerate(p for p in records if p["type"] == "project"):
@@ -54,13 +57,14 @@ def create(store: Store) -> tuple[bytes, dict[str, Any]]:
             root = Path(project["root_path"]) if project["root_path"] else None
             if root and root.is_dir():
                 root = root.resolve()
-                entry["vault"], files = _project_files(root)
+                entry["vault"], files, too_big = _project_files(root)
+                skipped += too_big
                 for path in files:
                     archive.write(path, f"files/{index}/{path.relative_to(root).as_posix()}")
                 total += len(files)
             manifest["projects"].append(entry)
         archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
-    return buffer.getvalue(), {"projects": len(manifest["projects"]), "files": total,
+    return buffer.getvalue(), {"projects": len(manifest["projects"]), "files": total, "skipped": skipped,
                                "nodes": sum(r["type"] == "node" for r in records)}
 
 

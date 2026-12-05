@@ -64,7 +64,7 @@ En Windows, para usarlos desde cualquier carpeta añade al `PATH` la carpeta `bi
 
 ## Cambiar de PC
 
-1. En el PC viejo: `secondbrain backup`.
+1. En el PC viejo: `secondbrain backup` (se guarda en `data/backups`).
 2. En el nuevo: clona tus proyectos, arranca SecondBrain y ejecuta `secondbrain restore copia.zip --base D:\proyectos`
    (o `--ruta nombre=carpeta` para cada uno).
 

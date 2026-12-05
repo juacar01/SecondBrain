@@ -54,6 +54,7 @@ Con el servicio arrancado, desde la carpeta de un proyecto:
 | `secondbrain projects` | Lista los proyectos |
 | `secondbrain backup [archivo]` | Guarda todo el cerebro en un zip |
 | `secondbrain restore copia.zip` | Lo restaura en un cerebro vacío |
+| `secondbrain skill` | Instala `/secondbrain` en Claude Code |
 
 Admiten `--project nombre` y `--json`. No gastan tokens.
 
@@ -61,6 +62,9 @@ Si otro programa usa el puerto 8765, SecondBrain lo avisa: cámbialo con `start.
 
 En Windows, para usarlos desde cualquier carpeta añade al `PATH` la carpeta `bin` del repositorio
 (después de haber arrancado una vez con `start.bat`). En otros sistemas, `uv run secondbrain ...` desde el repositorio.
+
+En Claude Code, `/secondbrain query ...` (y `sync`, `path`, `explain`) hace que la IA redacte la
+respuesta; eso sí gasta tokens.
 
 ## Cambiar de PC
 

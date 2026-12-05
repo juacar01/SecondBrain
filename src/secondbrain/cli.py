@@ -90,6 +90,8 @@ def build_parser() -> argparse.ArgumentParser:
     add("serve", "arranca el servicio", output=False)
     add("setup", "vuelve a configurar", output=False)
     add("mcp-config", "como conectar una IA", output=False)
+    skill = add("skill", "instala la skill /secondbrain de Claude Code", output=False)
+    skill.add_argument("--dir", default="", help="carpeta de destino")
     add("projects", "lista los proyectos")
     make = add("backup", "guarda todo el cerebro en un zip")
     make.add_argument("file", nargs="?", default="", help="destino (por defecto, data/backups)")
@@ -125,6 +127,17 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.command == "setup":
         setup()
+        return
+    if args.command == "skill":
+        from pathlib import Path
+
+        from secondbrain.skill import install
+
+        try:
+            target = install(Path(args.dir) if args.dir else None)
+        except (ValueError, OSError) as exc:
+            raise SystemExit(str(exc)) from exc
+        print(f"Skill instalada en {target}\nAbre una sesion nueva de Claude Code y escribe /secondbrain")
         return
     config = load_config() or setup()
     if args.command == "mcp-config":

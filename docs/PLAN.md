@@ -188,14 +188,14 @@ Cada fase termina cuando se cumple su criterio. No se empieza la siguiente sin �
 - **Hecho cuando:** dos clientes conectados a la vez crean un proyecto, añaden nodos y relaciones y los encuentran, sin errores de bloqueo, y los datos siguen ahí tras reiniciar.
 
 ### Fase 2. Extracción, notas y búsqueda
-- Estado: hechos la extracción de código (`sync_project`), el indexado del vault, las notas, el backlog, `aportes.jsonl` la búsqueda por significado, los comandos de terminal y la copia de seguridad. la skill `/secondbrain` y la sincronización opcional como en graphify (`hook` y `watch`). Pendiente: exclusiones por proyecto y el criterio de búsqueda.
+- Estado: hechos la extracción de código (`sync_project`), el indexado del vault, las notas, el backlog, `aportes.jsonl`, la búsqueda por significado, los comandos de terminal, la copia de seguridad, la skill `/secondbrain`, la sincronización opcional (`hook` y `watch`) y las exclusiones por proyecto. Pendiente: el criterio de búsqueda.
 - Adaptador de graphify (`extract`) a nuestro esquema, conservando la confianza. Se fija la versión, porque su API interna puede cambiar.
 - Primero verificar con un proyecto grande en C++ y TypeScript que la salida sirve.
 - Exclusiones por proyecto: código de terceros, `node_modules`, compilados, worktrees.
 - Carpeta `.SecondBrain`, vault con el estándar, notas, `[[wikilinks]]`, `code_refs` y backlog (se parte de RagData).
 - Exportar e importar `aportes.jsonl`. Borrar proyectos.
 - Embeddings con FastEmbed y búsqueda híbrida (FTS5 más vectores, unidos por posición). Los vectores se regeneran: no entran en copias ni en aportes.
-- Medición (2026-12-05), 18 preguntas en español sobre vaults reales, nota esperada entre los 5 primeros archivos: palabras 12, significado 10, combinada 12. El criterio de búsqueda **no** está cumplido; falta probar un modelo mayor o reordenar resultados.
+- Medición (2026-12-05) sobre vaults reales, nota esperada entre los 5 primeros archivos. Buscador inicial (MiniLM, fragmentos de 400): 12/18 en las preguntas de ajuste y 9/24 en las reservadas. Actual (`multilingual-e5-small`, fragmentos de 1600, palabras sin vacías y recortadas, un resultado por archivo primero): 15/18 y 15/24 (62 %). El criterio (80 % en preguntas no usadas para ajustar) **no** está cumplido. Las reservadas ya se han usado una vez: para volver a medir sin sesgo hacen falta preguntas nuevas.
 - Sincronización incremental por hash, hooks de git y vigilante.
 - Exportar y restaurar el cerebro, con reasignación de rutas.
 - Comandos de terminal y skill `/secondbrain` para Claude Code (ver «Comandos»).
@@ -258,7 +258,7 @@ Problemas vistos al leer RagData (no ejecutados) que no hay que heredar:
 2. **Llamadas por nombre:** una llamada se enlaza con todos los símbolos que se llamen igual. Marcarlas `AMBIGUOUS`.
 3. **Embeddings:** `intfloat/multilingual-e5-small` no aparece entre los modelos de FastEmbed 0.9.1 instalado en RagData, así que su configuración por defecto probablemente falle.
 
-Embeddings propuestos para SecondBrain: `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (384 dimensiones, 0,22 GB). Se valida en la fase 2.
+Embeddings de SecondBrain: `intfloat/multilingual-e5-small` (384 dimensiones, MIT, unos 490 MB).
 
 ### Dependencia de graphify
 

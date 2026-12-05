@@ -27,8 +27,9 @@ Todavía no se ha probado con Claude Code ni Cursor; las pruebas usan el cliente
 
 ## Problema conocido: `peer unexpectedly closed connection`
 
-En el equipo de desarrollo, un programa altera las respuestas HTTP locales cuya ruta contiene `/mcp`
-(se sospecha de la protección web del antivirus, sin confirmar). Para comprobarlo:
+En el equipo de desarrollo, un programa altera las respuestas HTTP locales del protocolo MCP: las de
+rutas con `/mcp` y las de peticiones con cabeceras `mcp-protocol-version` o `mcp-session-id`, así que
+cambiar la ruta no basta (se sospecha de la protección web del antivirus, sin confirmar). Para comprobarlo:
 
 ```
 uv run --python 3.12 --no-project python scripts/diagnostico_red.py

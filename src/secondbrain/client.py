@@ -78,9 +78,13 @@ def _where(item: dict[str, Any]) -> str:
 
 def _render(command: str, result: Any) -> str:
     if command == "projects":
-        return "\n".join(f"{p['name']}  nodos={p['nodes']} relaciones={p['edges']}"
-                         f"{'  semantica=' + p['semantic'] if 'semantic' in p else ''}  {p['root_path']}"
-                         for p in result) or "No hay proyectos: usa 'secondbrain init' en la carpeta de uno"
+        lines = []
+        for p in result:
+            lines.append(f"{p['name']}  nodos={p['nodes']} relaciones={p['edges']}"
+                         f"{'  semantica=' + p['semantic'] if 'semantic' in p else ''}  {p['root_path']}")
+            if auto := p.get("last_auto_sync"):
+                lines.append(f"    sync automatica {auto['at']}: {'bien' if auto['ok'] else auto['error']}")
+        return "\n".join(lines) or "No hay proyectos: usa 'secondbrain init' en la carpeta de uno"
     if command == "query":
         lines = []
         for r in result["results"]:
@@ -164,7 +168,27 @@ def _restore(config: Config, args: Any) -> str:
             "Ejecuta 'secondbrain sync' en cada proyecto. Lo que borraras despues de hacer la copia puede reaparecer.")
 
 
+def _hook(config: Config, args: Any) -> str:
+    from secondbrain import hooks
+
+    here = Path.cwd()
+    try:
+        if args.action == "install":
+            body = {"cwd": str(here)} | ({"project": args.project} if args.project else {})
+            name = call(config, "resolve", body)["project"]
+            folder = hooks.install(here, name)
+            return f"Hooks de '{name}' instalados en {folder}: {', '.join(hooks.NAMES)}"
+        if args.action == "uninstall":
+            removed = hooks.uninstall(here)
+            return f"Quitados: {', '.join(removed)}" if removed else "No habia hooks de SecondBrain"
+        return "\n".join(f"{n}: {'instalado' if ok else 'no'}" for n, ok in hooks.status(here).items())
+    except (ValueError, OSError) as exc:
+        raise CommandError(str(exc)) from exc
+
+
 def run(config: Config, command: str, args: Any) -> str:
+    if command == "hook":
+        return _hook(config, args)
     if command == "backup":
         return _backup(config, args)
     if command == "restore":
@@ -176,5 +200,12 @@ def run(config: Config, command: str, args: Any) -> str:
         if (value := getattr(args, key, None)) not in (None, ""):
             body[key] = value
     # la primera sincronizacion de un proyecto grande puede tardar
-    result = call(config, command, body, timeout=1800 if command in ("sync", "init") else 120)
-    return json.dumps(result, ensure_ascii=False) if args.json else _render(command, result)
+    timeout = 1800 if command in ("sync", "init") else 120
+    if getattr(args, "background", False):
+        body["background"], timeout = True, 3  # lo usan los hooks: no pueden hacer esperar a git
+    result = call(config, command, body, timeout=timeout)
+    if args.json:
+        return json.dumps(result, ensure_ascii=False)
+    if command == "sync" and result.get("queued"):
+        return f"Sincronizacion de '{result['project']}' encargada: mira 'secondbrain projects'"
+    return _render(command, result)

@@ -16,12 +16,14 @@ from fastmcp import FastMCP
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from secondbrain import backup, ops
+from secondbrain import background, backup, ops
 from secondbrain.semantic import SemanticIndex
 from secondbrain.store import Store
 
 
 def register(mcp: FastMCP, store: Store, data_dir: Path, semantic: SemanticIndex | None) -> None:
+    syncer = background.Syncer(store, data_dir, semantic)
+
     def route(name: str, action: Callable[[dict[str, Any]], Any]) -> None:
         @mcp.custom_route(f"/api/{name}", methods=["POST"])
         async def handler(request: Request) -> JSONResponse:
@@ -44,6 +46,8 @@ def register(mcp: FastMCP, store: Store, data_dir: Path, semantic: SemanticIndex
 
     def projects(_: dict[str, Any]) -> list[dict[str, Any]]:
         result = store.list_projects()
+        for item in result:
+            item["last_auto_sync"] = background.last(store, item["name"])
         if semantic:
             for item in result:
                 item["semantic"] = semantic.status(item["name"])
@@ -55,7 +59,14 @@ def register(mcp: FastMCP, store: Store, data_dir: Path, semantic: SemanticIndex
 
     def sync(body: dict[str, Any]) -> dict[str, Any]:
         name = project(body)
+        if body.get("background"):
+            syncer.request(name)
+            return {"project": name, "queued": True}
         return {"project": name} | ops.sync(store, name, data_dir, semantic)
+
+    def resolve(body: dict[str, Any]) -> dict[str, Any]:
+        name = project(body)
+        return {"project": name, "root": store.get_project(name)["root_path"]}
 
     def init(body: dict[str, Any]) -> dict[str, Any]:
         result = ops.init(store, body["cwd"], body.get("name", ""), bool(body.get("vault")))
@@ -79,6 +90,7 @@ def register(mcp: FastMCP, store: Store, data_dir: Path, semantic: SemanticIndex
     route("backup", make_backup)
     route("restore", restore)
     route("projects", projects)
+    route("resolve", resolve)
     route("query", query)
     route("sync", sync)
     route("init", init)

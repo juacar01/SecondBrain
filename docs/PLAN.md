@@ -23,6 +23,8 @@ Un servicio local que funciona como segundo cerebro para las IA: guarda el grafo
 | Lenguaje | Python 3.12, `uv` | Propuesto |
 | Distribución | Núcleo descargable desde el repo; extras como plugins | Confirmado |
 | Extracción de código | graphify como librería (versión fija), dentro del núcleo | Confirmado |
+| Notas y backlog | Vault de Obsidian dentro de cada proyecto, en `.SecondBrain/`, con el estándar de gestión de proyectos | Confirmado |
+| Base del grafo | Central, en la carpeta de datos de SecondBrain, no dentro de los proyectos | Confirmado |
 
 ## 3. Arquitectura
 
@@ -69,10 +71,47 @@ Estructura en disco:
 SecondBrain/
   src/secondbrain/   core/ api/ mcp/ extractors/ web/ mirror/
   converter/         entorno propio del conversor
-  data/              secondbrain.db, projects/<nombre>/{notes,originals,inbox}, models/
+  data/              secondbrain.db, projects/<nombre>/{originals,inbox}, cache/, models/
 ```
 
-Las notas viven por defecto en `data/projects/<nombre>/notes` y se pueden abrir con Obsidian. Cada proyecto puede apuntar en su lugar a un vault existente.
+### Carpeta `.SecondBrain` de cada proyecto
+
+```
+<proyecto>/
+  .SecondBrain/
+    proyecto.json          nombre del proyecto (sin rutas absolutas)
+    <Proyecto>-vault/      notas .md, se abre con Obsidian
+    aportes.jsonl          lo que las IA añadieron al grafo, en texto
+```
+
+- **El grafo no va aquí.** La base es central para poder consultar todos los proyectos a la vez; además, un binario que cambia sin parar no se lleva bien con Git. El grafo del código se regenera al sincronizar.
+- `aportes.jsonl` guarda lo que no se puede regenerar. Al clonar el proyecto en otro equipo se importa.
+- `.SecondBrain/` se versiona con el proyecto: si el repositorio es público, las notas también.
+- Si el proyecto ya tiene un vault (`vault/`), se usa ese y no se crea otro. No se mueve ni se renombra solo.
+
+**Estándar del vault**
+
+| Carpeta | Contenido |
+|---|---|
+| `00-Dashboard/` | Portada, backlog (tabla, tablero Kanban y una nota `BL-XXX` por tarea) y plan de trabajo |
+| `01-Requerimientos (ISO-29148)/` | Requisitos |
+| `02-Arquitectura (arc42-C4)/` | Arquitectura y diagramas |
+| `03-Decisiones (ADRs)/` | Una nota por decisión |
+| `04-Bitacoras-y-Changelog/` | Bitácoras diarias y `CHANGELOG.md` |
+| `05-Guias-y-Manuales (Diataxis)/` | Tutoriales, guías, referencia y explicaciones |
+| `06-Testing-y-QA/` | Planes de prueba y errores |
+| `07-Resources-y-Base-Conocimiento/` | Material de apoyo |
+| `99-Templates/` | Plantillas |
+
+- Una sola herramienta actualiza a la vez la nota de la tarea, la tabla y el tablero.
+- Columnas: `Backlog`, `Ready` (máximo 7), `In Progress` (máximo 2), `In Review / QA` (máximo 3), `Blocked` y `Done`.
+- Las plantillas del repositorio son genéricas.
+
+**Escritura en los proyectos.** SecondBrain solo escribe dentro de `.SecondBrain/` (o del vault existente). No borra ni renombra notas, no toca `.obsidian/`, relee cada archivo antes de cambiarlo y rechaza claves y tokens evidentes. El vault se indexa aunque `.graphifyignore` lo excluya.
+
+### Almacén
+
+SQLite es el almacén actual, no una atadura: todo pasa por la interfaz `Store`. Cambiar a otro (Neo4j y Qdrant en la fase 6, u otro que implemente la interfaz) se hace exportando y restaurando el cerebro.
 
 ## 4. Herramientas MCP (primera versión)
 
@@ -120,7 +159,7 @@ Cada fase termina cuando se cumple su criterio. No se empieza la siguiente sin �
 3. Muestra qué va a descargar y crear, pide confirmación y lo instala.
 4. Prueba la conexión y entrega la configuración MCP para cada cliente.
 
-**Copia de seguridad:** un archivo con formato propio, independiente del almacén, con proyectos, nodos, relaciones, fragmentos, notas, backlog, originales y configuración.
+**Copia de seguridad:** un archivo con formato propio, independiente del almacén, con proyectos, nodos, relaciones, fragmentos, notas y backlog (copiados de los vaults), originales y configuración.
 - Restaurable en cualquiera de los dos modos; es también la forma de cambiar de uno a otro.
 - No incluye modelos ni contenedores (se vuelven a descargar) ni claves o contraseñas.
 - Los vectores se regeneran al restaurar si cambia el modelo.
@@ -148,13 +187,14 @@ Cada fase termina cuando se cumple su criterio. No se empieza la siguiente sin �
 - Adaptador de graphify (`extract`) a nuestro esquema, conservando la confianza. Se fija la versión, porque su API interna puede cambiar.
 - Primero verificar con un proyecto grande en C++ y TypeScript que la salida sirve.
 - Exclusiones por proyecto: código de terceros, `node_modules`, compilados, worktrees.
-- Notas Markdown, `[[wikilinks]]`, `code_refs` y backlog portados de RagData.
+- Carpeta `.SecondBrain`, vault con el estándar, notas, `[[wikilinks]]`, `code_refs` y backlog (se parte de RagData).
+- Exportar e importar `aportes.jsonl`. Borrar proyectos.
 - Embeddings con FastEmbed y búsqueda híbrida (FTS5 más vectores).
 - Sincronización incremental por hash, hooks de git y vigilante.
 - Exportar y restaurar el cerebro, con reasignación de rutas.
 - Comandos de terminal y skill `/secondbrain` para Claude Code (ver «Comandos»).
 - Carpetas de lectura limitadas a las raíces registradas de cada proyecto.
-- **Hecho cuando:** un proyecto Python y uno C++/TypeScript se indexan; cambiar un archivo actualiza solo ese archivo **sin perder las relaciones entrantes** ni lo aportado por las IA; una copia restaurada en otra carpeta contiene lo mismo; la búsqueda en español devuelve el fragmento esperado en un conjunto de preguntas de prueba; los comandos funcionan desde la carpeta de un proyecto y `/secondbrain query` responde en Claude Code.
+- **Hecho cuando:** un proyecto Python y uno C++/TypeScript se indexan; cambiar un archivo actualiza solo ese archivo **sin perder las relaciones entrantes** ni lo aportado por las IA; una copia restaurada en otra carpeta contiene lo mismo; la búsqueda en español devuelve el fragmento esperado en un conjunto de preguntas de prueba; los comandos funcionan desde la carpeta de un proyecto y `/secondbrain query` responde en Claude Code; el vault creado se abre en Obsidian; añadir y mover una tarea deja de acuerdo nota, tabla y tablero.
 
 ### Fase 3. Web
 - Proyectos, buscador, visor del grafo, notas, backlog y estado de trabajos.

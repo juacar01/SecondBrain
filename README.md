@@ -2,7 +2,7 @@
 
 Segundo cerebro local para las IA: grafo, documentación y backlog de varios proyectos, accesible por MCP y por web.
 
-En desarrollo. Disponible: núcleo y servidor MCP (fase 1). El diseño y las fases están en [`docs/PLAN.md`](docs/PLAN.md).
+En desarrollo. Disponible: núcleo y servidor MCP (fase 1) y extracción de código (parte de la fase 2). El diseño y las fases están en [`docs/PLAN.md`](docs/PLAN.md).
 
 ## Arrancar
 
@@ -26,6 +26,19 @@ Otros clientes con MCP por HTTP:
 ```
 
 Probado con Claude Code. Cursor sin probar.
+
+## Indexar el código de un proyecto
+
+Pide a tu IA que cree el proyecto indicando la carpeta (`root_path`) y que lo sincronice (`sync_project`).
+La extracción usa [graphify](https://pypi.org/project/graphifyy/), no gasta tokens y no escribe nada en la carpeta analizada.
+
+- Respeta `.gitignore` y `.graphifyignore`.
+- No indexa ni lee carpetas o archivos que parezcan sensibles (claves, licencias, certificados, `.env`).
+  Es un filtro por nombre: no detecta secretos escritos dentro del código.
+- Los `.json` de datos (presets, manifiestos...) dan un nodo por archivo, con sus valores, y se relacionan
+  entre sí cuando uno cita la ruta de otro. No se guardan los valores de claves como `token` o `password`.
+- No indexa archivos de más de 2 MB.
+- Al volver a sincronizar se conserva lo aportado por las IA.
 
 ## Problema conocido: `peer unexpectedly closed connection`
 

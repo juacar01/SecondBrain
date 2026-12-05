@@ -39,6 +39,15 @@ class Store(ABC):
     def delete_nodes(self, project: str, ids: Iterable[str]) -> dict[str, Any]:
         """Borra nodos aportados por IA (y sus relaciones). Los de un extractor no se tocan."""
 
+    @abstractmethod
+    def replace_extraction(self, project: str, origin: str, nodes: list[dict[str, Any]],
+                           edges: list[dict[str, Any]], pending: list[dict[str, str]]) -> dict[str, Any]:
+        """Aplica el resultado completo de un extractor como diferencias.
+
+        Solo toca lo que pertenece a `origin`. Las relaciones de otros autores que pierden un extremo
+        se guardan y se recuperan si el nodo vuelve.
+        """
+
     # Consultas
     @abstractmethod
     def get_node(self, project: str, node_id: str) -> dict[str, Any] | None: ...

@@ -7,7 +7,7 @@ En desarrollo. Disponible: núcleo y servidor MCP (fase 1) extracción de códig
 ## Arrancar
 
 En Windows, doble clic en `start.bat`. La primera vez abre el configurador (carpeta de datos y puerto).
-En otros sistemas: `uv run --python 3.12 secondbrain`.
+En otros sistemas: `uv run --python 3.12 secondbrain start`.
 
 El servicio solo escucha en `127.0.0.1`.
 

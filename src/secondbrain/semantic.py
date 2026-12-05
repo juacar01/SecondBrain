@@ -44,6 +44,7 @@ class FastEmbedder:
                 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
                 from fastembed import TextEmbedding
                 from fastembed.common.model_description import ModelSource, PoolingType
+                from loguru import logger
 
                 try:  # fastembed no lo trae de serie
                     TextEmbedding.add_custom_model(
@@ -53,7 +54,11 @@ class FastEmbedder:
                     pass  # ya registrado en este proceso
                 options = {"cache_dir": str(self.cache_dir), "threads": max(1, (os.cpu_count() or 2) // 2)}
                 try:
-                    self._model = TextEmbedding(EMBEDDING_MODEL, local_files_only=True, **options)
+                    logger.disable("fastembed")  # si aun no esta descargado no es un error
+                    try:
+                        self._model = TextEmbedding(EMBEDDING_MODEL, local_files_only=True, **options)
+                    finally:
+                        logger.enable("fastembed")
                 except Exception:
                     log.warning("Descargando el modelo de busqueda (unos 490 MB, solo la primera vez)...")
                     self._model = TextEmbedding(EMBEDDING_MODEL, **options)

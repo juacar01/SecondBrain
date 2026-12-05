@@ -13,8 +13,11 @@ from pathlib import Path
 from typing import Any
 
 from secondbrain.extractors.code import ORIGIN
+from secondbrain.extractors.notes import ORIGIN as NOTES_ORIGIN
+from secondbrain.extractors.notes import extract_notes
 from secondbrain.files import check_root
 from secondbrain.store import Store
+from secondbrain.vault.location import find_vault
 
 TIMEOUT_SECONDS = 1800
 _locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
@@ -33,6 +36,22 @@ def _run_extractor(root: str, cache_dir: Path) -> dict[str, Any]:
         return json.loads(output.read_text(encoding="utf-8"))
 
 
+def _index_notes(store: Store, name: str, root: str) -> dict[str, Any]:
+    vault = find_vault(root)
+    result = (extract_notes(vault.path, Path(root), store.list_nodes(name, ORIGIN)) if vault
+              else {"nodes": [], "edges": [], "pending": [], "files": 0})
+    stats = store.replace_extraction(name, NOTES_ORIGIN, result["nodes"], result["edges"], result["pending"])
+    return {"files": result["files"], "vault": vault.path.relative_to(root).as_posix() if vault else "",
+            **{k: stats[k] for k in ("nodes", "edges", "added", "updated", "removed", "unresolved_links")}}
+
+
+def reindex_notes(store: Store, name: str) -> dict[str, Any]:
+    """Solo las notas: se usa despues de escribir en el vault."""
+    root = check_root(store.get_project(name)["root_path"])
+    with _locks[name]:
+        return _index_notes(store, name, root)
+
+
 def sync_project(store: Store, name: str, data_dir: Path) -> dict[str, Any]:
     project = store.get_project(name)
     if not project["root_path"]:
@@ -47,6 +66,7 @@ def sync_project(store: Store, name: str, data_dir: Path) -> dict[str, Any]:
         result = _run_extractor(root, cache_dir)
         stats = store.replace_extraction(name, ORIGIN, result["nodes"], result["edges"], result["pending"])
         stats.update({k: result[k] for k in ("files", "excluded_files", "failed_files")})
+        stats["notes"] = _index_notes(store, name, root)  # despues del codigo, para enlazarlo
         return stats
     finally:
         lock.release()

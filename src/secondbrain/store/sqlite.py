@@ -226,8 +226,8 @@ class SqliteStore(Store):
                 for node_id in gone:
                     self._db.execute(
                         f"INSERT OR REPLACE INTO orphan_edges({edge_columns}) SELECT {edge_columns} FROM edges"
-                        " WHERE project = ? AND (source = ? OR target = ?) AND origin <> ?",
-                        (project, node_id, node_id, origin))
+                        " WHERE project = ? AND (source = ? OR target = ?) AND origin NOT LIKE 'extractor:%'",
+                        (project, node_id, node_id))
                     self._db.execute("DELETE FROM nodes WHERE project = ? AND id = ?", (project, node_id))
                 stats["removed"] = len(gone)
 
@@ -256,7 +256,24 @@ class SqliteStore(Store):
                                                      (project,)).fetchone()[0]
         return stats
 
+    def delete_project(self, name: str, force: bool = False) -> dict[str, Any]:
+        with self._lock:
+            self.get_project(name)
+            ai = self._db.execute("SELECT count(*) FROM nodes WHERE project = ? AND (origin = 'ai' OR origin LIKE 'ai:%')",
+                                  (name,)).fetchone()[0]
+            if ai and not force:
+                raise ValueError(f"'{name}' tiene {ai} nodos aportados por IA que no se pueden regenerar."
+                                 " Usa force=true solo si el usuario lo confirma.")
+            with self._db:
+                self._db.execute("DELETE FROM nodes WHERE project = ?", (name,))
+                self._db.execute("DELETE FROM projects WHERE name = ?", (name,))
+        return {"deleted": name, "ai_nodes_lost": ai}
+
     # -- Consultas --------------------------------------------------------
+
+    def list_nodes(self, project: str, origin: str) -> list[dict[str, Any]]:
+        return self._rows("SELECT id, name, kind, file_path FROM nodes WHERE project = ? AND origin = ?",
+                          (project, origin))
 
     def get_node(self, project: str, node_id: str) -> dict[str, Any] | None:
         rows = self._rows(f"SELECT project, origin, {', '.join(NODE_FIELDS)} FROM nodes"

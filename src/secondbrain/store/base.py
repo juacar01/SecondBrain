@@ -48,7 +48,15 @@ class Store(ABC):
         se guardan y se recuperan si el nodo vuelve.
         """
 
+    @abstractmethod
+    def delete_project(self, name: str, force: bool = False) -> dict[str, Any]:
+        """Borra el proyecto del almacen (no toca archivos). Sin `force`, no si tiene nodos de IA."""
+
     # Consultas
+    @abstractmethod
+    def list_nodes(self, project: str, origin: str) -> list[dict[str, Any]]:
+        """id, nombre, tipo y archivo de los nodos de un autor."""
+
     @abstractmethod
     def get_node(self, project: str, node_id: str) -> dict[str, Any] | None: ...
 

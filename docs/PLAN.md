@@ -25,6 +25,8 @@ Un servicio local que funciona como segundo cerebro para las IA: guarda el grafo
 | Extracción de código | graphify como librería (versión fija), dentro del núcleo | Confirmado |
 | Notas y backlog | Vault de Obsidian dentro de cada proyecto, en `.SecondBrain/`, con el estándar de gestión de proyectos | Confirmado |
 | Base del grafo | Central, en la carpeta de datos de SecondBrain, no dentro de los proyectos | Confirmado |
+| Fuente de verdad | Los archivos de cada proyecto (código, vault y `aportes.jsonl`); la base es un índice que se reconstruye sincronizando | Confirmado |
+| Quién escribe el vault | Las IA a través de SecondBrain; la persona lo lee en Obsidian | Confirmado |
 
 ## 3. Arquitectura
 
@@ -84,6 +86,8 @@ SecondBrain/
     aportes.jsonl          lo que las IA añadieron al grafo, en texto
 ```
 
+- **Estos archivos son la fuente de verdad.** Si se pierde la base o se cambia de almacén, sincronizar la reconstruye.
+- El backlog se genera (tabla y tablero) a partir de la nota de cada tarea, solo en vaults creados por SecondBrain. En un vault que ya existía no se regenera nada.
 - **El grafo no va aquí.** La base es central para poder consultar todos los proyectos a la vez; además, un binario que cambia sin parar no se lleva bien con Git. El grafo del código se regenera al sincronizar.
 - `aportes.jsonl` guarda lo que no se puede regenerar. Al clonar el proyecto en otro equipo se importa.
 - `.SecondBrain/` se versiona con el proyecto: si el repositorio es público, las notas también.
@@ -161,6 +165,7 @@ Cada fase termina cuando se cumple su criterio. No se empieza la siguiente sin �
 
 **Copia de seguridad:** un archivo con formato propio, independiente del almacén, con proyectos, nodos, relaciones, fragmentos, notas y backlog (copiados de los vaults), originales y configuración.
 - Restaurable en cualquiera de los dos modos; es también la forma de cambiar de uno a otro.
+- Sirve para llevar todos los proyectos de una vez. Un solo proyecto se recupera además desde sus propios archivos.
 - No incluye modelos ni contenedores (se vuelven a descargar) ni claves o contraseñas.
 - Los vectores se regeneran al restaurar si cambia el modelo.
 - Al restaurar en otro PC, pide las nuevas rutas de cada proyecto.

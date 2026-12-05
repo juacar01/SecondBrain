@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import subprocess
 from collections.abc import Callable, Iterable
 from datetime import datetime
 from pathlib import Path
 
-from graphify.detect import CODE_EXTENSIONS, DOC_EXTENSIONS
+from graphify.detect import CODE_EXTENSIONS, DOC_EXTENSIONS, ignored_predicate
 from watchfiles import Change, watch
 
 from secondbrain.extractors.code import is_excluded
@@ -29,6 +28,8 @@ def is_candidate(root: Path, change: Change, path: Path) -> bool:
         relative = path.relative_to(root).as_posix()
     except ValueError:
         return False
+    if path.name in (".graphifyignore", ".gitignore"):
+        return True  # cambian lo que se indexa
     if SKIP_DIRS.intersection(relative.split("/")):
         return False
     if relative.startswith(_note_dirs(root)):
@@ -42,19 +43,11 @@ def is_candidate(root: Path, change: Change, path: Path) -> bool:
 
 
 def not_ignored(root: Path, paths: Iterable[Path]) -> list[str]:
-    """Quita lo que git ignora (registros, salidas). Las notas cuentan aunque esten ignoradas."""
+    """Aplica las reglas de la extraccion (.gitignore y .graphifyignore). Las notas cuentan siempre."""
     relative = sorted({p.relative_to(root).as_posix() for p in paths})
     notes = _note_dirs(root)
-    ask = [r for r in relative if not r.startswith(notes)]
-    ignored: set[str] = set()
-    if ask:
-        try:
-            result = subprocess.run(["git", "-C", str(root), "check-ignore", "-z", "--stdin"], capture_output=True,
-                                    input="\0".join(ask).encode("utf-8"), timeout=30)
-            ignored = set(result.stdout.decode("utf-8", errors="replace").split("\0"))
-        except (OSError, subprocess.TimeoutExpired):
-            pass  # sin git no se filtra
-    return [r for r in relative if r not in ignored]
+    ignored = ignored_predicate(root)  # se rehace en cada tanda: las reglas pueden haber cambiado
+    return [r for r in relative if r.startswith(notes) or not ignored(root / r)]
 
 
 def _say(message: str) -> None:

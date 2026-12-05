@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import os
 import socket
-import urllib.error
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -47,27 +47,52 @@ def occupied_message(port: int) -> str:
             "'start.bat setup' y vuelve a registrar el servicio en tus IA")
 
 
-def call(config: Config, command: str, body: dict[str, Any], timeout: float = 60) -> Any:
-    request = urllib.request.Request(f"http://127.0.0.1:{config.port}/api/{command}",
-                                     json.dumps(body).encode(), {"Content-Type": "application/json"})
+def _not_running(port: int) -> CommandError:
+    return CommandError(f"El servicio no responde en el puerto {port}: arrancalo con start.bat", NOT_RUNNING)
+
+
+def _post(port: int, path: str, payload: bytes, timeout: float) -> tuple[int, bytes]:
+    # No usar urllib: siempre pide 'Connection: close' y en algunos equipos eso corta las respuestas grandes
+    # (la copia de seguridad). http.client no la pide y tampoco pasa nunca por un proxy.
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
-        with _opener().open(request, timeout=timeout) as response:
-            return json.load(response)["result"]
-    except urllib.error.HTTPError as exc:
-        if port_owner(config.port) == "otro":
-            raise CommandError(occupied_message(config.port), NOT_RUNNING) from exc
         try:
-            detail = json.load(exc)
-        except ValueError:
-            detail = {"error": f"El servicio respondio {exc.code}. ¿Esta actualizado? Reinicialo"}
-        lines = [detail.get("error", f"Error {exc.code}")]
-        lines += [f"  {c['id']}  ({c['kind']}, {_where(c)})" for c in detail.get("candidates", [])]
-        raise CommandError("\n".join(lines), AMBIGUOUS if "candidates" in detail else 1) from exc
-    except (ValueError, KeyError, TypeError) as exc:  # respondio algo que no es nuestro JSON
-        raise CommandError(occupied_message(config.port), NOT_RUNNING) from exc
-    except (urllib.error.URLError, ConnectionError, TimeoutError) as exc:
-        raise CommandError(f"El servicio no responde en el puerto {config.port}: arrancalo con start.bat",
-                           NOT_RUNNING) from exc
+            connection.connect()
+        except OSError as exc:
+            raise _not_running(port) from exc
+        try:
+            connection.request("POST", path, payload, {"Content-Type": "application/json"})
+            response = connection.getresponse()
+            return response.status, response.read()
+        except TimeoutError as exc:
+            raise CommandError(f"El servicio no ha contestado en {timeout:g} s; puede que siga trabajando",
+                               NOT_RUNNING) from exc
+        except (OSError, http.client.HTTPException) as exc:
+            if port_owner(port) == "otro":
+                raise CommandError(occupied_message(port), NOT_RUNNING) from exc
+            raise CommandError(f"Se corto la conexion con el servicio antes de recibir la respuesta "
+                               f"({type(exc).__name__}). Comprueba que sigue arrancado y repite",
+                               NOT_RUNNING) from exc
+    finally:
+        connection.close()
+
+
+def call(config: Config, command: str, body: dict[str, Any], timeout: float = 60) -> Any:
+    status, raw = _post(config.port, f"/api/{command}", json.dumps(body).encode(), timeout)
+    if status == 200:
+        try:
+            return json.loads(raw)["result"]
+        except (ValueError, KeyError, TypeError) as exc:  # respondio algo que no es nuestro JSON
+            raise CommandError(occupied_message(config.port), NOT_RUNNING) from exc
+    if port_owner(config.port) == "otro":
+        raise CommandError(occupied_message(config.port), NOT_RUNNING)
+    try:
+        detail = json.loads(raw)
+    except ValueError:
+        detail = {"error": f"El servicio respondio {status}. ¿Esta actualizado? Reinicialo"}
+    lines = [detail.get("error", f"Error {status}")]
+    lines += [f"  {c['id']}  ({c['kind']}, {_where(c)})" for c in detail.get("candidates", [])]
+    raise CommandError("\n".join(lines), AMBIGUOUS if "candidates" in detail else 1)
 
 
 def _where(item: dict[str, Any]) -> str:

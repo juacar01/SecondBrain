@@ -186,7 +186,20 @@ def _hook(config: Config, args: Any) -> str:
         raise CommandError(str(exc)) from exc
 
 
+def _watch(config: Config, args: Any) -> str:
+    from secondbrain import watcher  # carga graphify: solo para este comando
+
+    body = {"cwd": os.getcwd()} | ({"project": args.project} if args.project else {})
+    found = call(config, "resolve", body)
+    if not found["root"] or not Path(found["root"]).is_dir():
+        raise CommandError(f"El proyecto '{found['project']}' no tiene carpeta en este equipo")
+    watcher.run(Path(found["root"]), lambda: call(config, "sync", {"project": found["project"]}, timeout=1800))
+    return ""
+
+
 def run(config: Config, command: str, args: Any) -> str:
+    if command == "watch":
+        return _watch(config, args)
     if command == "hook":
         return _hook(config, args)
     if command == "backup":

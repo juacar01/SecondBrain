@@ -67,7 +67,8 @@ CREATE TABLE IF NOT EXISTS chunks (
     node_id TEXT NOT NULL, text TEXT NOT NULL, page INTEGER);
 CREATE TABLE IF NOT EXISTS pending_links (
     project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
-    file_path TEXT NOT NULL, source TEXT NOT NULL, relation TEXT NOT NULL, target_name TEXT NOT NULL);
+    file_path TEXT NOT NULL, source TEXT NOT NULL, relation TEXT NOT NULL, target_name TEXT NOT NULL,
+    origin TEXT NOT NULL DEFAULT '');
 -- Relaciones de IA cuyo extremo desaparecio al reindexar; se recuperan si vuelve.
 CREATE TABLE IF NOT EXISTS orphan_edges (
     project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
@@ -93,6 +94,8 @@ class SqliteStore(Store):
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA foreign_keys=ON")
         self._db.executescript(SCHEMA)
+        if not any(r["name"] == "origin" for r in self._db.execute("PRAGMA table_info(pending_links)")):
+            self._db.execute("ALTER TABLE pending_links ADD COLUMN origin TEXT NOT NULL DEFAULT ''")
         with self._db:
             for key, value in (("schema_version", SCHEMA_VERSION), ("embedding_model", EMBEDDING_MODEL),
                                ("embedding_dim", str(EMBEDDING_DIM))):
@@ -240,11 +243,11 @@ class SqliteStore(Store):
                     f" WHERE o.project = ? AND {present}", (project,))
                 self._db.execute(f"DELETE FROM orphan_edges AS o WHERE o.project = ? AND {present}", (project,))
 
-                self._db.execute("DELETE FROM pending_links WHERE project = ?", (project,))
+                self._db.execute("DELETE FROM pending_links WHERE project = ? AND origin = ?", (project, origin))
                 self._db.executemany(
-                    "INSERT INTO pending_links(project, file_path, source, relation, target_name)"
-                    " VALUES (?, ?, ?, ?, ?)",
-                    [(project, p["file_path"], p["source"], p["relation"], p["target_name"]) for p in pending])
+                    "INSERT INTO pending_links(project, file_path, source, relation, target_name, origin)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    [(project, p["file_path"], p["source"], p["relation"], p["target_name"], origin) for p in pending])
             stats["nodes"] = len(incoming)
             stats["edges"] = self._db.execute("SELECT count(*) FROM edges WHERE project = ? AND origin = ?",
                                               (project, origin)).fetchone()[0]

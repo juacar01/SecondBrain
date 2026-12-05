@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import anyio
 from fastmcp import FastMCP
 
 from secondbrain import __version__
@@ -47,9 +48,10 @@ def build_mcp(store: Store, data_dir: Path) -> FastMCP:
         return store.create_project(name, description, check_root(root_path))
 
     @mcp.tool
-    def sync_project(name: str) -> dict[str, Any]:
+    async def sync_project(name: str) -> dict[str, Any]:
         """Extrae el codigo de la carpeta del proyecto (sin gastar tokens) y actualiza el grafo."""
-        return run_sync(store, name, data_dir)
+        # en un hilo: una sincronizacion larga no debe detener a los demas clientes
+        return await anyio.to_thread.run_sync(run_sync, store, name, data_dir)
 
     @mcp.tool
     def search(query: str, project: str | None = None, limit: int = 8) -> list[dict[str, Any]]:

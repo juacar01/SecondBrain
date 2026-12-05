@@ -8,6 +8,7 @@ from typing import Any
 
 MAX_FILE_BYTES = 2_000_000
 MAX_LINES = 300
+SECRET_DIRS = {".ssh", ".aws", ".gnupg"}
 
 # Nunca se indexan ni se leen, aunque el proyecto no los excluya.
 SENSITIVE_RE = re.compile(
@@ -28,6 +29,8 @@ def check_root(root_path: str) -> str:
     root = root.resolve()
     if root.parent == root or Path.home().resolve().is_relative_to(root):
         raise ValueError("root_path es demasiado amplia: indica la carpeta del proyecto")
+    if SECRET_DIRS & {part.lower() for part in root.parts} or SENSITIVE_RE.search(root.name):
+        raise ValueError("root_path parece una carpeta de claves o credenciales")
     return str(root)
 
 

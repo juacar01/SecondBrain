@@ -157,6 +157,12 @@ class SqliteStore(Store):
             " (SELECT count(*) FROM edges e WHERE e.project = p.name) AS edges"
             " FROM projects p ORDER BY p.name")
 
+    def set_root(self, name: str, root_path: str) -> None:
+        with self._lock:
+            self.get_project(name)
+            with self._db:
+                self._db.execute("UPDATE projects SET root_path = ? WHERE name = ?", (root_path, name))
+
     # -- Escritura del grafo ----------------------------------------------
 
     def upsert_nodes(self, project: str, nodes: Iterable[NodeIn], origin: str) -> dict[str, Any]:
@@ -541,7 +547,8 @@ class SqliteStore(Store):
             nodes = self._rows(f"SELECT project, origin, updated_at, {', '.join(NODE_FIELDS)} FROM nodes"
                                " ORDER BY project, id")
             edges = self._rows("SELECT * FROM edges ORDER BY project, source, target, relation, origin")
-        orphans = self._rows("SELECT * FROM orphan_edges ORDER BY project, source, target, relation, origin")
+            orphans = self._rows("SELECT * FROM orphan_edges ORDER BY project, source, target, relation, origin")
+        # `meta` no se exporta: sin el hash de aportes.jsonl, tras restaurar se une sin borrar
         yield {"type": "header", "format": EXPORT_FORMAT}
         for kind, rows in (("project", projects), ("node", nodes), ("edge", edges), ("orphan_edge", orphans)):
             for row in rows:

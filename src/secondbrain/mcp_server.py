@@ -10,13 +10,12 @@ from typing import Any
 import anyio
 from fastmcp import FastMCP
 
-from secondbrain import __version__, contributions
+from secondbrain import __version__, contributions, ops
 from secondbrain.files import check_root, read_node_content
 from secondbrain.models import EdgeIn, NodeIn
 from secondbrain.semantic import SemanticIndex
 from secondbrain.store import Store
 from secondbrain.sync import reindex_notes
-from secondbrain.sync import sync_project as run_sync
 from secondbrain.vault import backlog, notes
 
 INSTRUCTIONS = (
@@ -68,9 +67,7 @@ def build_mcp(store: Store, data_dir: Path, semantic: SemanticIndex | None = Non
     async def sync_project(name: str) -> dict[str, Any]:
         """Extrae el codigo de la carpeta del proyecto (sin gastar tokens) y actualiza el grafo."""
         # en un hilo: una sincronizacion larga no debe detener a los demas clientes
-        stats = await anyio.to_thread.run_sync(run_sync, store, name, data_dir)
-        _reindex(name)  # los vectores se calculan despues, sin hacer esperar
-        return stats
+        return await anyio.to_thread.run_sync(ops.sync, store, name, data_dir, semantic)
 
     async def _write(project: str, action: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         """Escribe en el vault y reindexa las notas, en un hilo."""
@@ -141,8 +138,7 @@ def build_mcp(store: Store, data_dir: Path, semantic: SemanticIndex | None = Non
     @mcp.tool
     async def search(query: str, project: str | None = None, limit: int = 8) -> list[dict[str, Any]]:
         """Busca por palabras y por significado; admite preguntas en espanol. match dice por cual salio."""
-        finder = semantic.search if semantic else store.search
-        return await anyio.to_thread.run_sync(finder, query, project, limit)
+        return await anyio.to_thread.run_sync(ops.search, store, semantic, query, project, limit)
 
     @mcp.tool
     def find_symbols(query: str, project: str | None = None, limit: int = 15) -> list[dict[str, Any]]:

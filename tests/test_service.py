@@ -147,6 +147,16 @@ def test_vault_y_backlog_por_mcp(server, tmp_path):
 
 
 @pytest.mark.parametrize("header", [{"Origin": "http://pagina-ajena.example"}, {"Host": "pagina-ajena.example"}])
+def test_la_api_rechaza_origen_o_host_ajenos(server, header):
+    request = urllib.request.Request(server.url + "/api/projects", b"{}", {"Content-Type": "application/json"})
+    assert urllib.request.urlopen(request, timeout=10).status == 200
+    for headers, code in (({"Content-Type": "application/json"} | header, None), ({"Content-Type": "text/plain"}, 415)):
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(urllib.request.Request(server.url + "/api/projects", b"{}", headers), timeout=10)
+        assert (error.value.code == code) if code else (400 <= error.value.code < 500)
+
+
+@pytest.mark.parametrize("header", [{"Origin": "http://pagina-ajena.example"}, {"Host": "pagina-ajena.example"}])
 def test_rechaza_origen_o_host_ajenos(server, header):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}}).encode()

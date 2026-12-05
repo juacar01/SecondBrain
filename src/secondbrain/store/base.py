@@ -28,6 +28,9 @@ class Store(ABC):
     @abstractmethod
     def list_projects(self) -> list[dict[str, Any]]: ...
 
+    @abstractmethod
+    def set_root(self, name: str, root_path: str) -> None: ...
+
     # Grafo. `origin` identifica quien escribe: "ai", "ai:<nombre>" o "extractor:<nombre>".
     @abstractmethod
     def upsert_nodes(self, project: str, nodes: Iterable[NodeIn], origin: str) -> dict[str, Any]: ...

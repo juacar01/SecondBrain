@@ -112,7 +112,8 @@ Cada fase termina cuando se cumple su criterio. No se empieza la siguiente sin �
 
 ### Fase 1. Núcleo y servicio MCP
 - Esquema SQLite: proyectos, nodos, relaciones, fragmentos, FTS5, vectores, enlaces pendientes y metadatos.
-- Consultas del grafo con CTE recursivas (vecinos, camino más corto, nodos centrales).
+- Estado: implementado. FastMCP valida `Host` y `Origin` (`host_origin_protection=True`). Las consultas de grafo recorren por niveles desde Python en lugar de CTE recursivas.
+- Consultas del grafo (vecinos, camino más corto, nodos centrales).
 - Servidor FastMCP por HTTP en `/mcp`. Herramientas de proyectos, consulta (texto) y grafo.
 - Comprobar: ciclo de vida de FastMCP montado en la aplicación web, y si valida la cabecera `Origin` (protege contra páginas web que intenten llamar al servicio local). Si no, añadirlo.
 - Guía de conexión para Claude Code y Cursor.

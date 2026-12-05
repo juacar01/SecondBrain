@@ -1,0 +1,335 @@
+"""Almacen embebido: SQLite con FTS5 y sqlite-vec."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+import threading
+from collections.abc import Iterable, Iterator
+from pathlib import Path
+from typing import Any
+
+import sqlite_vec
+
+from secondbrain.models import EdgeIn, NodeIn
+from secondbrain.store.base import EXPORT_FORMAT, Store
+
+SCHEMA_VERSION = "1"
+EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+EMBEDDING_DIM = 384
+PROJECT_NAME_RE = re.compile(r"^\w[\w .-]{0,63}$")
+
+NODE_FIELDS = ("id", "kind", "name", "qualname", "source_type", "file_path",
+               "start_line", "end_line", "signature", "doc")
+
+SCHEMA = f"""
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS projects (
+    name TEXT PRIMARY KEY, description TEXT NOT NULL DEFAULT '', root_path TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS nodes (
+    pk INTEGER PRIMARY KEY,
+    project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+    id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, qualname TEXT NOT NULL DEFAULT '',
+    source_type TEXT NOT NULL DEFAULT 'knowledge', file_path TEXT NOT NULL DEFAULT '',
+    start_line INTEGER NOT NULL DEFAULT 0, end_line INTEGER NOT NULL DEFAULT 0,
+    signature TEXT NOT NULL DEFAULT '', doc TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (project, id));
+CREATE INDEX IF NOT EXISTS nodes_name ON nodes(project, name);
+CREATE INDEX IF NOT EXISTS nodes_file ON nodes(project, file_path);
+CREATE TABLE IF NOT EXISTS edges (
+    project TEXT NOT NULL, source TEXT NOT NULL, target TEXT NOT NULL, relation TEXT NOT NULL,
+    confidence TEXT NOT NULL, origin TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (project, source, target, relation, origin),
+    FOREIGN KEY (project, source) REFERENCES nodes(project, id) ON DELETE CASCADE,
+    FOREIGN KEY (project, target) REFERENCES nodes(project, id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS edges_target ON edges(project, target);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
+    name, qualname, signature, doc, content='nodes', content_rowid='pk',
+    tokenize="unicode61 remove_diacritics 2");
+CREATE TRIGGER IF NOT EXISTS nodes_after_insert AFTER INSERT ON nodes BEGIN
+    INSERT INTO nodes_fts(rowid, name, qualname, signature, doc)
+    VALUES (new.pk, new.name, new.qualname, new.signature, new.doc); END;
+CREATE TRIGGER IF NOT EXISTS nodes_after_delete AFTER DELETE ON nodes BEGIN
+    INSERT INTO nodes_fts(nodes_fts, rowid, name, qualname, signature, doc)
+    VALUES ('delete', old.pk, old.name, old.qualname, old.signature, old.doc); END;
+CREATE TRIGGER IF NOT EXISTS nodes_after_update AFTER UPDATE ON nodes BEGIN
+    INSERT INTO nodes_fts(nodes_fts, rowid, name, qualname, signature, doc)
+    VALUES ('delete', old.pk, old.name, old.qualname, old.signature, old.doc);
+    INSERT INTO nodes_fts(rowid, name, qualname, signature, doc)
+    VALUES (new.pk, new.name, new.qualname, new.signature, new.doc); END;
+
+-- Preparadas para la fase 2 (fragmentos, enlaces por resolver y vectores).
+CREATE TABLE IF NOT EXISTS chunks (
+    pk INTEGER PRIMARY KEY, project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+    node_id TEXT NOT NULL, text TEXT NOT NULL, page INTEGER);
+CREATE TABLE IF NOT EXISTS pending_links (
+    project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+    file_path TEXT NOT NULL, source TEXT NOT NULL, relation TEXT NOT NULL, target_name TEXT NOT NULL);
+CREATE VIRTUAL TABLE IF NOT EXISTS chunk_vectors USING vec0(
+    project TEXT partition key, embedding float[{EMBEDDING_DIM}] distance_metric=cosine);
+"""
+
+
+class SqliteStore(Store):
+    """Una sola conexion protegida por un cerrojo: el servicio es el unico que escribe."""
+
+    def __init__(self, path: str | Path) -> None:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._db = sqlite3.connect(str(path), check_same_thread=False, timeout=10)
+        self._db.row_factory = sqlite3.Row
+        self._db.enable_load_extension(True)
+        sqlite_vec.load(self._db)
+        self._db.enable_load_extension(False)
+        self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.execute("PRAGMA foreign_keys=ON")
+        self._db.executescript(SCHEMA)
+        with self._db:
+            for key, value in (("schema_version", SCHEMA_VERSION), ("embedding_model", EMBEDDING_MODEL),
+                               ("embedding_dim", str(EMBEDDING_DIM))):
+                self._db.execute("INSERT OR IGNORE INTO meta VALUES (?, ?)", (key, value))
+        stored = dict(self._db.execute("SELECT key, value FROM meta").fetchall())
+        expected = (SCHEMA_VERSION, EMBEDDING_MODEL, str(EMBEDDING_DIM))
+        if (stored["schema_version"], stored["embedding_model"], stored["embedding_dim"]) != expected:
+            self._db.close()
+            raise RuntimeError(f"La base de datos {path} es de otra version o modelo: {stored}")
+
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
+
+    def _rows(self, sql: str, params: Iterable[Any] = ()) -> list[dict[str, Any]]:
+        with self._lock:
+            return [dict(r) for r in self._db.execute(sql, tuple(params)).fetchall()]
+
+    # -- Proyectos --------------------------------------------------------
+
+    def create_project(self, name: str, description: str = "", root_path: str = "") -> dict[str, Any]:
+        if not PROJECT_NAME_RE.match(name):
+            raise ValueError("Nombre no valido: letras, numeros, espacios, punto o guion; maximo 64")
+        with self._lock:
+            try:
+                with self._db:
+                    self._db.execute("INSERT INTO projects(name, description, root_path) VALUES (?, ?, ?)",
+                                     (name, description, root_path))
+            except sqlite3.IntegrityError as exc:
+                raise ValueError(f"El proyecto '{name}' ya existe") from exc
+        return self.get_project(name)
+
+    def get_project(self, name: str) -> dict[str, Any]:
+        rows = self._rows("SELECT * FROM projects WHERE name = ?", (name,))
+        if not rows:
+            raise ValueError(f"No existe el proyecto '{name}'")
+        return rows[0]
+
+    def list_projects(self) -> list[dict[str, Any]]:
+        return self._rows(
+            "SELECT p.name, p.description, p.root_path,"
+            " (SELECT count(*) FROM nodes n WHERE n.project = p.name) AS nodes,"
+            " (SELECT count(*) FROM edges e WHERE e.project = p.name) AS edges"
+            " FROM projects p ORDER BY p.name")
+
+    # -- Escritura del grafo ----------------------------------------------
+
+    def upsert_nodes(self, project: str, nodes: Iterable[NodeIn], origin: str) -> dict[str, Any]:
+        saved: list[str] = []
+        skipped: list[dict[str, str]] = []
+        columns = ", ".join(NODE_FIELDS)
+        marks = ", ".join("?" for _ in NODE_FIELDS)
+        updates = ", ".join(f"{f} = excluded.{f}" for f in NODE_FIELDS if f != "id")
+        sql = (f"INSERT INTO nodes(project, origin, {columns}) VALUES (?, ?, {marks})"
+               f" ON CONFLICT(project, id) DO UPDATE SET {updates}, origin = excluded.origin,"
+               " updated_at = datetime('now')")
+        with self._lock:
+            self.get_project(project)
+            with self._db:
+                for node in nodes:
+                    node_id = node.resolved_id()
+                    owner = self._db.execute("SELECT origin FROM nodes WHERE project = ? AND id = ?",
+                                             (project, node_id)).fetchone()
+                    if owner and owner["origin"].startswith("extractor:") and owner["origin"] != origin:
+                        skipped.append({"id": node_id, "reason": f"pertenece a {owner['origin']}"})
+                        continue
+                    data = node.model_dump() | {"id": node_id}
+                    self._db.execute(sql, (project, origin, *(data[f] for f in NODE_FIELDS)))
+                    saved.append(node_id)
+        return {"saved": saved, "skipped": skipped}
+
+    def upsert_edges(self, project: str, edges: Iterable[EdgeIn], origin: str) -> dict[str, Any]:
+        saved = 0
+        skipped: list[dict[str, str]] = []
+        with self._lock:
+            self.get_project(project)
+            with self._db:
+                for e in edges:
+                    try:
+                        self._db.execute(
+                            "INSERT INTO edges(project, source, target, relation, confidence, origin, note)"
+                            " VALUES (?, ?, ?, ?, ?, ?, ?)"
+                            " ON CONFLICT(project, source, target, relation, origin)"
+                            " DO UPDATE SET confidence = excluded.confidence, note = excluded.note",
+                            (project, e.source, e.target, e.relation, e.confidence, origin, e.note))
+                        saved += 1
+                    except sqlite3.IntegrityError:
+                        skipped.append({"source": e.source, "target": e.target,
+                                        "reason": "algun extremo no existe en el proyecto"})
+        return {"saved": saved, "skipped": skipped}
+
+    def delete_nodes(self, project: str, ids: Iterable[str]) -> dict[str, Any]:
+        deleted: list[str] = []
+        skipped: list[str] = []
+        with self._lock:
+            self.get_project(project)
+            with self._db:
+                for node_id in ids:
+                    cur = self._db.execute(
+                        "DELETE FROM nodes WHERE project = ? AND id = ? AND (origin = 'ai' OR origin LIKE 'ai:%')",
+                        (project, node_id))
+                    (deleted if cur.rowcount else skipped).append(node_id)
+        return {"deleted": deleted, "skipped": skipped}
+
+    # -- Consultas --------------------------------------------------------
+
+    def get_node(self, project: str, node_id: str) -> dict[str, Any] | None:
+        rows = self._rows(f"SELECT project, origin, {', '.join(NODE_FIELDS)} FROM nodes"
+                          " WHERE project = ? AND id = ?", (project, node_id))
+        return rows[0] if rows else None
+
+    def search(self, query: str, project: str | None = None, limit: int = 8) -> list[dict[str, Any]]:
+        """Busqueda por palabras (FTS5). Primero todas las palabras; si no hay nada, cualquiera."""
+        tokens = re.findall(r"\w+", query)
+        if not tokens:
+            return []
+        terms = [f'"{t}"*' for t in tokens]
+        sql = ("SELECT n.project, n.id, n.kind, n.name, n.qualname, n.file_path, n.start_line,"
+               " substr(n.doc, 1, 300) AS doc FROM nodes_fts JOIN nodes n ON n.pk = nodes_fts.rowid"
+               " WHERE nodes_fts MATCH ? AND (? IS NULL OR n.project = ?) ORDER BY bm25(nodes_fts) LIMIT ?")
+        limit = max(1, min(limit, 50))
+        return (self._rows(sql, (" ".join(terms), project, project, limit))
+                or self._rows(sql, (" OR ".join(terms), project, project, limit)))
+
+    def find_symbols(self, query: str, project: str | None = None, limit: int = 15) -> list[dict[str, Any]]:
+        like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        return self._rows(
+            "SELECT project, id, kind, name, qualname, file_path, start_line, signature FROM nodes"
+            " WHERE (name LIKE ? ESCAPE '\\' OR qualname LIKE ? ESCAPE '\\') AND (? IS NULL OR project = ?)"
+            " ORDER BY length(name), name LIMIT ?",
+            (like, like, project, project, max(1, min(limit, 100))))
+
+    def _adjacent(self, project: str, node_id: str) -> list[dict[str, Any]]:
+        columns = "source, target, relation, confidence, origin"
+        return self._rows(
+            f"SELECT {columns} FROM edges WHERE project = ? AND source = ?"
+            f" UNION ALL SELECT {columns} FROM edges WHERE project = ? AND target = ? AND source <> target",
+            (project, node_id, project, node_id))
+
+    def _require_node(self, project: str, node_id: str) -> dict[str, Any]:
+        node = self.get_node(project, node_id)
+        if node is None:
+            raise ValueError(f"No existe el nodo '{node_id}' en '{project}'")
+        return node
+
+    def _brief(self, project: str, node_id: str) -> dict[str, Any]:
+        node = self._require_node(project, node_id)
+        return {k: node[k] for k in ("id", "kind", "name", "file_path", "start_line")}
+
+    def neighbors(self, project: str, node_id: str, depth: int = 1, limit: int = 35) -> dict[str, Any]:
+        with self._lock:
+            self._require_node(project, node_id)
+            depth, limit = max(1, min(depth, 3)), max(1, min(limit, 200))
+            distance = {node_id: 0}
+            edges: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+            frontier = [node_id]
+            truncated = False
+            for level in range(1, depth + 1):
+                following: list[str] = []
+                for current in frontier:
+                    for edge in self._adjacent(project, current):
+                        other = edge["target"] if edge["source"] == current else edge["source"]
+                        if other not in distance:
+                            if len(distance) > limit:  # el nodo de partida no cuenta
+                                truncated = True
+                                continue
+                            distance[other] = level
+                            following.append(other)
+                        edges[(edge["source"], edge["target"], edge["relation"], edge["origin"])] = edge
+                frontier = following
+            found = [self._brief(project, i) | {"distance": d} for i, d in distance.items() if i != node_id]
+        return {"start": node_id, "neighbors": found, "edges": list(edges.values()), "truncated": truncated}
+
+    def shortest_path(self, project: str, source: str, target: str, max_hops: int = 6) -> dict[str, Any]:
+        """Camino mas corto sin tener en cuenta la direccion de las relaciones."""
+        with self._lock:
+            self._require_node(project, source)
+            self._require_node(project, target)
+            came_from: dict[str, tuple[str, dict[str, Any]]] = {}
+            frontier = [source]
+            for _ in range(max(1, min(max_hops, 10))):
+                if target in came_from or source == target:
+                    break
+                following: list[str] = []
+                for current in frontier:
+                    for edge in self._adjacent(project, current):
+                        other = edge["target"] if edge["source"] == current else edge["source"]
+                        if other != source and other not in came_from:
+                            came_from[other] = (current, edge)
+                            following.append(other)
+                frontier = following
+            if source != target and target not in came_from:
+                return {"found": False, "nodes": [], "edges": []}
+            ids, edges = [target], []
+            while ids[-1] != source:
+                previous, edge = came_from[ids[-1]]
+                edges.append(edge)
+                ids.append(previous)
+            return {"found": True, "nodes": [self._brief(project, i) for i in reversed(ids)],
+                    "edges": edges[::-1]}
+
+    def god_nodes(self, project: str, limit: int = 15) -> list[dict[str, Any]]:
+        self.get_project(project)
+        return self._rows(
+            "SELECT n.id, n.kind, n.name, n.file_path, count(DISTINCT x.other) AS degree FROM ("
+            "  SELECT source AS id, target AS other FROM edges WHERE project = ?"
+            "  UNION ALL SELECT target, source FROM edges WHERE project = ?) x"
+            " JOIN nodes n ON n.project = ? AND n.id = x.id"
+            " WHERE x.id <> x.other GROUP BY n.pk ORDER BY degree DESC, n.name LIMIT ?",
+            (project, project, project, max(1, min(limit, 100))))
+
+    # -- Intercambio ------------------------------------------------------
+
+    def export_records(self) -> Iterator[dict[str, Any]]:
+        with self._lock:  # instantanea coherente antes de devolver nada
+            projects = self._rows("SELECT * FROM projects ORDER BY name")
+            nodes = self._rows(f"SELECT project, origin, updated_at, {', '.join(NODE_FIELDS)} FROM nodes"
+                               " ORDER BY project, id")
+            edges = self._rows("SELECT * FROM edges ORDER BY project, source, target, relation, origin")
+        yield {"type": "header", "format": EXPORT_FORMAT}
+        for kind, rows in (("project", projects), ("node", nodes), ("edge", edges)):
+            for row in rows:
+                yield {"type": kind, **row}
+
+    def import_records(self, records: Iterable[dict[str, Any]]) -> None:
+        iterator = iter(records)
+        header = next(iterator, None)
+        if not header or header.get("type") != "header" or header.get("format") != EXPORT_FORMAT:
+            raise ValueError("Formato de copia no reconocido")
+        tables = {"project": "projects", "node": "nodes", "edge": "edges"}
+        with self._lock:
+            if self._db.execute("SELECT 1 FROM projects LIMIT 1").fetchone():
+                raise ValueError("Solo se puede restaurar en un almacen vacio")
+            allowed = {t: {r["name"] for r in self._db.execute(f"PRAGMA table_info({t})")}
+                       for t in tables.values()}
+            with self._db:  # todo o nada
+                for record in iterator:
+                    table = tables.get(record.get("type", ""))
+                    if table is None:
+                        raise ValueError(f"Tipo de registro desconocido: {record.get('type')}")
+                    row = {k: v for k, v in record.items() if k != "type"}
+                    unknown = set(row) - allowed[table]
+                    if unknown or not row:
+                        raise ValueError(f"Campos no validos en {table}: {sorted(unknown)}")
+                    marks = ", ".join("?" * len(row))
+                    self._db.execute(f"INSERT INTO {table}({', '.join(row)}) VALUES ({marks})", tuple(row.values()))

@@ -2,15 +2,39 @@
 
 Segundo cerebro local para las IA: grafo, documentación y backlog de varios proyectos, accesible por MCP y por web.
 
-En desarrollo. El diseño y las fases están en [`docs/PLAN.md`](docs/PLAN.md).
+En desarrollo (fase 1: núcleo y servidor MCP). El diseño y las fases están en [`docs/PLAN.md`](docs/PLAN.md).
 
-## Ramas
+## Arrancar
 
-| Rama | Uso |
-|---|---|
-| `master` | Versiones estables |
-| `develop` | Integración |
-| `feature/*` | Cada cambio, con pull request hacia `develop` |
+En Windows, doble clic en `start.bat`. La primera vez abre el configurador (carpeta de datos y puerto).
+En otros sistemas: `uv run --python 3.12 secondbrain`.
+
+El servicio solo escucha en `127.0.0.1`.
+
+## Conectar una IA
+
+```
+claude mcp add --transport http secondbrain http://127.0.0.1:8765/mcp
+```
+
+Otros clientes con MCP por HTTP:
+
+```json
+{ "mcpServers": { "secondbrain": { "url": "http://127.0.0.1:8765/mcp" } } }
+```
+
+Todavía no se ha probado con Claude Code ni Cursor; las pruebas usan el cliente de FastMCP.
+
+## Problema conocido: `peer unexpectedly closed connection`
+
+En el equipo de desarrollo, un programa altera las respuestas HTTP locales cuya ruta contiene `/mcp`
+(se sospecha de la protección web del antivirus, sin confirmar). Para comprobarlo:
+
+```
+uv run --python 3.12 --no-project python scripts/diagnostico_red.py
+```
+
+Si indica `ALTERADA`, revisa las exclusiones del antivirus o proxy para `127.0.0.1`.
 
 ## Desarrollo
 
@@ -20,3 +44,11 @@ Requiere [uv](https://docs.astral.sh/uv/). Usa Python 3.12.
 uv sync
 uv run pytest
 ```
+
+## Ramas
+
+| Rama | Uso |
+|---|---|
+| `master` | Versiones estables |
+| `develop` | Integración |
+| `feature/*` | Cada cambio, con pull request hacia `develop` |

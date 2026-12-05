@@ -1,0 +1,67 @@
+"""Interfaz comun de los almacenes (SQLite ahora; Neo4j + Qdrant en la fase 6)."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections.abc import Iterable, Iterator
+from typing import Any
+
+from secondbrain.models import EdgeIn, NodeIn
+
+# Version del formato de intercambio usado por las copias de seguridad.
+EXPORT_FORMAT = 1
+
+
+class Store(ABC):
+    """Todo dato pertenece a un proyecto. Las implementaciones deben ser seguras entre hilos."""
+
+    @abstractmethod
+    def close(self) -> None: ...
+
+    # Proyectos
+    @abstractmethod
+    def create_project(self, name: str, description: str = "", root_path: str = "") -> dict[str, Any]: ...
+
+    @abstractmethod
+    def get_project(self, name: str) -> dict[str, Any]: ...
+
+    @abstractmethod
+    def list_projects(self) -> list[dict[str, Any]]: ...
+
+    # Grafo. `origin` identifica quien escribe: "ai", "ai:<nombre>" o "extractor:<nombre>".
+    @abstractmethod
+    def upsert_nodes(self, project: str, nodes: Iterable[NodeIn], origin: str) -> dict[str, Any]: ...
+
+    @abstractmethod
+    def upsert_edges(self, project: str, edges: Iterable[EdgeIn], origin: str) -> dict[str, Any]: ...
+
+    @abstractmethod
+    def delete_nodes(self, project: str, ids: Iterable[str]) -> dict[str, Any]:
+        """Borra nodos aportados por IA (y sus relaciones). Los de un extractor no se tocan."""
+
+    # Consultas
+    @abstractmethod
+    def get_node(self, project: str, node_id: str) -> dict[str, Any] | None: ...
+
+    @abstractmethod
+    def search(self, query: str, project: str | None = None, limit: int = 8) -> list[dict[str, Any]]: ...
+
+    @abstractmethod
+    def find_symbols(self, query: str, project: str | None = None, limit: int = 15) -> list[dict[str, Any]]: ...
+
+    @abstractmethod
+    def neighbors(self, project: str, node_id: str, depth: int = 1, limit: int = 35) -> dict[str, Any]: ...
+
+    @abstractmethod
+    def shortest_path(self, project: str, source: str, target: str, max_hops: int = 6) -> dict[str, Any]: ...
+
+    @abstractmethod
+    def god_nodes(self, project: str, limit: int = 15) -> list[dict[str, Any]]: ...
+
+    # Intercambio (base de las copias de seguridad, independiente del almacen)
+    @abstractmethod
+    def export_records(self) -> Iterator[dict[str, Any]]: ...
+
+    @abstractmethod
+    def import_records(self, records: Iterable[dict[str, Any]]) -> None:
+        """Carga registros en un almacen vacio."""

@@ -1,6 +1,6 @@
 # SecondBrain: plan por fases
 
-Fecha: 2026-12-05. Estado: aprobado; en curso.
+Fecha: 2026-12-05. Estado: aprobado; en curso. Fases 0 y 1 terminadas (2026-12-05); la siguiente es la 2.
 
 ## 1. Qué es
 

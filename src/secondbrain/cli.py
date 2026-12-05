@@ -48,7 +48,7 @@ def serve(config: Config) -> None:
     store = SqliteStore(config.database)
     print(f"SecondBrain {__version__} en {config.url}  (Ctrl+C para salir)", flush=True)
     try:
-        uvicorn.run(create_app(store), host=HOST, port=config.port, log_level="warning")
+        uvicorn.run(create_app(store, config.data_dir), host=HOST, port=config.port, log_level="warning")
     finally:
         store.close()
 

@@ -67,7 +67,14 @@ CREATE TABLE IF NOT EXISTS chunks (
     node_id TEXT NOT NULL, text TEXT NOT NULL, page INTEGER);
 CREATE TABLE IF NOT EXISTS pending_links (
     project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
-    file_path TEXT NOT NULL, source TEXT NOT NULL, relation TEXT NOT NULL, target_name TEXT NOT NULL);
+    file_path TEXT NOT NULL, source TEXT NOT NULL, relation TEXT NOT NULL, target_name TEXT NOT NULL,
+    origin TEXT NOT NULL DEFAULT '');
+-- Relaciones de IA cuyo extremo desaparecio al reindexar; se recuperan si vuelve.
+CREATE TABLE IF NOT EXISTS orphan_edges (
+    project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+    source TEXT NOT NULL, target TEXT NOT NULL, relation TEXT NOT NULL,
+    confidence TEXT NOT NULL, origin TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (project, source, target, relation, origin));
 CREATE VIRTUAL TABLE IF NOT EXISTS chunk_vectors USING vec0(
     project TEXT partition key, embedding float[{EMBEDDING_DIM}] distance_metric=cosine);
 """
@@ -87,6 +94,8 @@ class SqliteStore(Store):
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA foreign_keys=ON")
         self._db.executescript(SCHEMA)
+        if not any(r["name"] == "origin" for r in self._db.execute("PRAGMA table_info(pending_links)")):
+            self._db.execute("ALTER TABLE pending_links ADD COLUMN origin TEXT NOT NULL DEFAULT ''")
         with self._db:
             for key, value in (("schema_version", SCHEMA_VERSION), ("embedding_model", EMBEDDING_MODEL),
                                ("embedding_dim", str(EMBEDDING_DIM))):
@@ -190,6 +199,62 @@ class SqliteStore(Store):
                         (project, node_id))
                     (deleted if cur.rowcount else skipped).append(node_id)
         return {"deleted": deleted, "skipped": skipped}
+
+    def replace_extraction(self, project: str, origin: str, nodes: list[dict[str, Any]],
+                           edges: list[dict[str, Any]], pending: list[dict[str, str]]) -> dict[str, Any]:
+        incoming = {n["id"]: NodeIn(**n).model_dump() for n in nodes}
+        columns = ", ".join(NODE_FIELDS)
+        updates = ", ".join(f"{f} = excluded.{f}" for f in NODE_FIELDS if f != "id")
+        upsert = (f"INSERT INTO nodes(project, origin, {columns}) VALUES (?, ?, {', '.join('?' * len(NODE_FIELDS))})"
+                  f" ON CONFLICT(project, id) DO UPDATE SET {updates}, origin = excluded.origin,"
+                  " updated_at = datetime('now')")
+        edge_columns = "project, source, target, relation, confidence, origin, note"
+        stats = {"added": 0, "updated": 0, "removed": 0, "unchanged": 0}
+        with self._lock:
+            self.get_project(project)
+            with self._db:  # todo o nada
+                current = {r["id"]: dict(r) for r in self._db.execute(
+                    f"SELECT origin, {columns} FROM nodes WHERE project = ?", (project,))}
+                for node_id, node in incoming.items():
+                    old = current.get(node_id)
+                    if old and old["origin"] == origin and all(old[f] == node[f] for f in NODE_FIELDS):
+                        stats["unchanged"] += 1
+                        continue
+                    self._db.execute(upsert, (project, origin, *(node[f] for f in NODE_FIELDS)))
+                    stats["updated" if old else "added"] += 1
+                gone = [i for i, n in current.items() if n["origin"] == origin and i not in incoming]
+                for node_id in gone:
+                    self._db.execute(
+                        f"INSERT OR REPLACE INTO orphan_edges({edge_columns}) SELECT {edge_columns} FROM edges"
+                        " WHERE project = ? AND (source = ? OR target = ?) AND origin <> ?",
+                        (project, node_id, node_id, origin))
+                    self._db.execute("DELETE FROM nodes WHERE project = ? AND id = ?", (project, node_id))
+                stats["removed"] = len(gone)
+
+                self._db.execute("DELETE FROM edges WHERE project = ? AND origin = ?", (project, origin))
+                self._db.executemany(
+                    f"INSERT OR REPLACE INTO edges({edge_columns}) VALUES (?, ?, ?, ?, ?, ?, '')",
+                    [(project, e["source"], e["target"], e["relation"], e["confidence"], origin) for e in edges])
+
+                present = ("EXISTS (SELECT 1 FROM nodes n WHERE n.project = o.project AND n.id = o.source)"
+                           " AND EXISTS (SELECT 1 FROM nodes n WHERE n.project = o.project AND n.id = o.target)")
+                self._db.execute(
+                    f"INSERT OR IGNORE INTO edges({edge_columns}) SELECT {edge_columns} FROM orphan_edges o"
+                    f" WHERE o.project = ? AND {present}", (project,))
+                self._db.execute(f"DELETE FROM orphan_edges AS o WHERE o.project = ? AND {present}", (project,))
+
+                self._db.execute("DELETE FROM pending_links WHERE project = ? AND origin = ?", (project, origin))
+                self._db.executemany(
+                    "INSERT INTO pending_links(project, file_path, source, relation, target_name, origin)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    [(project, p["file_path"], p["source"], p["relation"], p["target_name"], origin) for p in pending])
+            stats["nodes"] = len(incoming)
+            stats["edges"] = self._db.execute("SELECT count(*) FROM edges WHERE project = ? AND origin = ?",
+                                              (project, origin)).fetchone()[0]
+            stats["unresolved_links"] = len(pending)
+            stats["orphan_edges"] = self._db.execute("SELECT count(*) FROM orphan_edges WHERE project = ?",
+                                                     (project,)).fetchone()[0]
+        return stats
 
     # -- Consultas --------------------------------------------------------
 
@@ -306,8 +371,9 @@ class SqliteStore(Store):
             nodes = self._rows(f"SELECT project, origin, updated_at, {', '.join(NODE_FIELDS)} FROM nodes"
                                " ORDER BY project, id")
             edges = self._rows("SELECT * FROM edges ORDER BY project, source, target, relation, origin")
+        orphans = self._rows("SELECT * FROM orphan_edges ORDER BY project, source, target, relation, origin")
         yield {"type": "header", "format": EXPORT_FORMAT}
-        for kind, rows in (("project", projects), ("node", nodes), ("edge", edges)):
+        for kind, rows in (("project", projects), ("node", nodes), ("edge", edges), ("orphan_edge", orphans)):
             for row in rows:
                 yield {"type": kind, **row}
 
@@ -316,7 +382,7 @@ class SqliteStore(Store):
         header = next(iterator, None)
         if not header or header.get("type") != "header" or header.get("format") != EXPORT_FORMAT:
             raise ValueError("Formato de copia no reconocido")
-        tables = {"project": "projects", "node": "nodes", "edge": "edges"}
+        tables = {"project": "projects", "node": "nodes", "edge": "edges", "orphan_edge": "orphan_edges"}
         with self._lock:
             if self._db.execute("SELECT 1 FROM projects LIMIT 1").fetchone():
                 raise ValueError("Solo se puede restaurar en un almacen vacio")

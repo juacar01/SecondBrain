@@ -12,6 +12,13 @@ def test_raices_demasiado_amplias():
             check_root(bad)
 
 
+def test_rechaza_carpetas_de_claves_como_raiz(tmp_path):
+    for bad in (".ssh", "claves", ".aws/perfil"):
+        (tmp_path / bad).mkdir(parents=True)
+        with pytest.raises(ValueError, match="claves"):
+            check_root(str(tmp_path / bad))
+
+
 def test_lee_solo_dentro_de_la_raiz(tmp_path):
     root = tmp_path / "proyecto"
     root.mkdir()
@@ -22,3 +29,6 @@ def test_lee_solo_dentro_de_la_raiz(tmp_path):
     assert read_node_content(project, node, 0)["content"] == "2: dos"
     with pytest.raises(ValueError):
         read_node_content(project, node | {"file_path": "../secreto.txt"})
+    (root / ".env").write_text("CLAVE=1", encoding="utf-8")
+    with pytest.raises(ValueError, match="sensible"):
+        read_node_content(project, node | {"file_path": ".env"})

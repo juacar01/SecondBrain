@@ -90,6 +90,27 @@ def test_dos_clientes_a_la_vez_y_datos_tras_reiniciar(server):
     assert any(r["id"] == "dos7" for r in found)
 
 
+async def _sync_con_otro_cliente(url, root):
+    async with Client(url + "/mcp") as one, Client(url + "/mcp") as two:
+        await one.call_tool("create_project", {"name": "codigo", "root_path": root})
+        syncing = asyncio.create_task(one.call_tool("sync_project", {"name": "codigo"}))
+        await asyncio.sleep(0.5)
+        started = time.monotonic()
+        await two.call_tool("list_projects", {})
+        answered, still_syncing = time.monotonic() - started, not syncing.done()
+        return (await syncing).data, answered, still_syncing
+
+
+def test_sincroniza_por_mcp_sin_bloquear_a_otros(server, tmp_path):
+    root = tmp_path / "codigo"
+    root.mkdir()
+    for i in range(200):  # suficientes para que la sincronizacion siga en curso
+        (root / f"m{i}.py").write_text(f"def f{i}():\n    return {i}\n", encoding="utf-8")
+    stats, answered, still_syncing = asyncio.run(_sync_con_otro_cliente(server.url, str(root)))
+    assert stats["files"] == 200 and stats["nodes"] == 400
+    assert still_syncing and answered < 2
+
+
 @pytest.mark.parametrize("header", [{"Origin": "http://pagina-ajena.example"}, {"Host": "pagina-ajena.example"}])
 def test_rechaza_origen_o_host_ajenos(server, header):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {

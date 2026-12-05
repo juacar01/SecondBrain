@@ -36,7 +36,7 @@ def setup() -> Config:
             break
         print("Indica un numero entre 1024 y 65535.")
     default = "n" if current and not current.semantic else "s"
-    semantic = _ask("Busqueda por significado (descarga unos 240 MB la primera vez) s/n", default)
+    semantic = _ask("Busqueda por significado (descarga unos 490 MB la primera vez) s/n", default)
     config = save_config(data_dir, int(answer), semantic.lower().startswith("s"))
     print(f"\nDatos en: {config.data_dir}\n\n{client_help(config)}")
     return config

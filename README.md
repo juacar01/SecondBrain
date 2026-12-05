@@ -97,7 +97,7 @@ ni añade notas a un vault que ya exista, y solo funciona sobre un cerebro vací
 ## Búsqueda
 
 `search` combina palabras y significado, así que admite preguntas en español. Usa un modelo local
-(`paraphrase-multilingual-MiniLM-L12-v2`, Apache-2.0) que se descarga la primera vez (unos 240 MB) y después
+(`intfloat/multilingual-e5-small`, MIT) que se descarga la primera vez (unos 490 MB) y después
 funciona sin red. Los vectores se calculan en segundo plano; mientras tanto se busca por palabras.
 En inglés sobre textos en español acierta bastante peor. Se desactiva con `"semantic_search": false`
 en `secondbrain.local.json`.

@@ -80,6 +80,16 @@ CREATE VIRTUAL TABLE IF NOT EXISTS chunk_vectors USING vec0(
     project TEXT partition key, embedding float[{EMBEDDING_DIM}] distance_metric=cosine);
 """
 
+# vec0 no admite borrado en cascada: al desaparecer un nodo se limpian sus fragmentos y vectores.
+CHUNK_SCHEMA = """
+CREATE INDEX IF NOT EXISTS chunks_node ON chunks(project, node_id);
+CREATE INDEX IF NOT EXISTS chunks_pending ON chunks(embedded);
+CREATE TRIGGER IF NOT EXISTS nodes_drop_chunks AFTER DELETE ON nodes BEGIN
+    DELETE FROM chunk_vectors WHERE rowid IN
+        (SELECT pk FROM chunks WHERE project = old.project AND node_id = old.id);
+    DELETE FROM chunks WHERE project = old.project AND node_id = old.id; END;
+"""
+
 
 class SqliteStore(Store):
     """Una sola conexion protegida por un cerrojo: el servicio es el unico que escribe."""
@@ -97,6 +107,11 @@ class SqliteStore(Store):
         self._db.executescript(SCHEMA)
         if not any(r["name"] == "origin" for r in self._db.execute("PRAGMA table_info(pending_links)")):
             self._db.execute("ALTER TABLE pending_links ADD COLUMN origin TEXT NOT NULL DEFAULT ''")
+        columns = {r["name"] for r in self._db.execute("PRAGMA table_info(chunks)")}
+        for column, kind in (("hash", "TEXT NOT NULL DEFAULT ''"), ("embedded", "INTEGER NOT NULL DEFAULT 0")):
+            if column not in columns:
+                self._db.execute(f"ALTER TABLE chunks ADD COLUMN {column} {kind}")
+        self._db.executescript(CHUNK_SCHEMA)
         with self._db:
             for key, value in (("schema_version", SCHEMA_VERSION), ("embedding_model", EMBEDDING_MODEL),
                                ("embedding_dim", str(EMBEDDING_DIM))):
@@ -141,6 +156,12 @@ class SqliteStore(Store):
             " (SELECT count(*) FROM nodes n WHERE n.project = p.name) AS nodes,"
             " (SELECT count(*) FROM edges e WHERE e.project = p.name) AS edges"
             " FROM projects p ORDER BY p.name")
+
+    def set_root(self, name: str, root_path: str) -> None:
+        with self._lock:
+            self.get_project(name)
+            with self._db:
+                self._db.execute("UPDATE projects SET root_path = ? WHERE name = ?", (root_path, name))
 
     # -- Escritura del grafo ----------------------------------------------
 
@@ -283,6 +304,59 @@ class SqliteStore(Store):
                 self._db.execute("DELETE FROM meta WHERE key = ?", (f"aportes:{name}",))
                 self._db.execute("DELETE FROM projects WHERE name = ?", (name,))
         return {"deleted": name, "ai_nodes_lost": ai}
+
+    # -- Fragmentos y vectores --------------------------------------------
+
+    def index_nodes(self, project: str) -> list[dict[str, Any]]:
+        return self._rows("SELECT id, kind, name, signature, doc, source_type, file_path FROM nodes"
+                          " WHERE project = ?", (project,))
+
+    def chunk_keys(self, project: str) -> dict[tuple[str, str], int]:
+        return {(r["node_id"], r["hash"]): r["pk"] for r in
+                self._rows("SELECT pk, node_id, hash FROM chunks WHERE project = ?", (project,))}
+
+    def replace_chunks(self, project: str, add: list[tuple[str, str, str]], remove: list[int]) -> None:
+        with self._lock, self._db:
+            for pk in remove:
+                self._db.execute("DELETE FROM chunk_vectors WHERE rowid = ?", (pk,))
+                self._db.execute("DELETE FROM chunks WHERE pk = ?", (pk,))
+            self._db.executemany("INSERT INTO chunks(project, node_id, hash, text) VALUES (?, ?, ?, ?)",
+                                 [(project, *item) for item in add])
+
+    def pending_chunks(self, limit: int) -> list[dict[str, Any]]:
+        return self._rows("SELECT pk, project, hash, text FROM chunks WHERE embedded = 0 ORDER BY pk LIMIT ?",
+                          (limit,))
+
+    def save_vectors(self, items: list[tuple[dict[str, Any], list[float]]]) -> None:
+        with self._lock, self._db:
+            for chunk, vector in items:
+                # el fragmento pudo borrarse mientras se calculaba
+                updated = self._db.execute("UPDATE chunks SET embedded = 1 WHERE pk = ? AND hash = ? AND project = ?",
+                                           (chunk["pk"], chunk["hash"], chunk["project"])).rowcount
+                if updated:
+                    self._db.execute("DELETE FROM chunk_vectors WHERE rowid = ?", (chunk["pk"],))
+                    self._db.execute("INSERT INTO chunk_vectors(rowid, project, embedding) VALUES (?, ?, ?)",
+                                     (chunk["pk"], chunk["project"], sqlite_vec.serialize_float32(vector)))
+
+    def chunk_progress(self, project: str) -> tuple[int, int]:
+        row = self._rows("SELECT count(*) AS total, coalesce(sum(embedded), 0) AS done FROM chunks"
+                         " WHERE project = ?", (project,))[0]
+        return row["done"], row["total"]
+
+    def vector_search(self, vector: list[float], project: str | None, limit: int) -> list[dict[str, Any]]:
+        where = " AND project = ?" if project else ""
+        params: list[Any] = [sqlite_vec.serialize_float32(vector), max(1, limit) * 3]
+        if project:
+            params.append(project)
+        rows = self._rows(
+            "WITH hits AS (SELECT rowid, distance FROM chunk_vectors WHERE embedding MATCH ? AND k = ?"
+            f"{where}) SELECT n.project, n.id, n.kind, n.name, n.qualname, n.file_path, n.start_line,"
+            " substr(c.text, 1, 300) AS doc FROM hits JOIN chunks c ON c.pk = hits.rowid"
+            " JOIN nodes n ON n.project = c.project AND n.id = c.node_id ORDER BY hits.distance", params)
+        unique: dict[tuple[str, str], dict[str, Any]] = {}
+        for row in rows:  # varios fragmentos del mismo nodo cuentan una vez
+            unique.setdefault((row["project"], row["id"]), row)
+        return list(unique.values())[:limit]
 
     # -- Consultas --------------------------------------------------------
 
@@ -473,7 +547,8 @@ class SqliteStore(Store):
             nodes = self._rows(f"SELECT project, origin, updated_at, {', '.join(NODE_FIELDS)} FROM nodes"
                                " ORDER BY project, id")
             edges = self._rows("SELECT * FROM edges ORDER BY project, source, target, relation, origin")
-        orphans = self._rows("SELECT * FROM orphan_edges ORDER BY project, source, target, relation, origin")
+            orphans = self._rows("SELECT * FROM orphan_edges ORDER BY project, source, target, relation, origin")
+        # `meta` no se exporta: sin el hash de aportes.jsonl, tras restaurar se une sin borrar
         yield {"type": "header", "format": EXPORT_FORMAT}
         for kind, rows in (("project", projects), ("node", nodes), ("edge", edges), ("orphan_edge", orphans)):
             for row in rows:

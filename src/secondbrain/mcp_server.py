@@ -10,12 +10,12 @@ from typing import Any
 import anyio
 from fastmcp import FastMCP
 
-from secondbrain import __version__, contributions
+from secondbrain import __version__, contributions, ops
 from secondbrain.files import check_root, read_node_content
 from secondbrain.models import EdgeIn, NodeIn
+from secondbrain.semantic import SemanticIndex
 from secondbrain.store import Store
 from secondbrain.sync import reindex_notes
-from secondbrain.sync import sync_project as run_sync
 from secondbrain.vault import backlog, notes
 
 INSTRUCTIONS = (
@@ -33,8 +33,12 @@ def _origin(author: str) -> str:
     return f"ai:{clean}" if clean else "ai"
 
 
-def build_mcp(store: Store, data_dir: Path) -> FastMCP:
+def build_mcp(store: Store, data_dir: Path, semantic: SemanticIndex | None = None) -> FastMCP:
     mcp: FastMCP = FastMCP(name="secondbrain", version=__version__, instructions=INSTRUCTIONS)
+
+    def _reindex(project: str) -> None:
+        if semantic:
+            semantic.schedule(project)
 
     def _node(project: str, node_id: str) -> dict[str, Any]:
         node = store.get_node(project, node_id)
@@ -44,8 +48,15 @@ def build_mcp(store: Store, data_dir: Path) -> FastMCP:
 
     @mcp.tool
     def list_projects() -> list[dict[str, Any]]:
-        """Proyectos registrados, con su numero de nodos y relaciones."""
-        return store.list_projects()
+        """Proyectos registrados, con su numero de nodos y relaciones.
+
+        semantic: fragmentos ya preparados para la busqueda por significado.
+        """
+        projects = store.list_projects()
+        if semantic:
+            for project in projects:
+                project["semantic"] = semantic.status(project["name"])
+        return projects
 
     @mcp.tool
     def create_project(name: str, description: str = "", root_path: str = "") -> dict[str, Any]:
@@ -56,7 +67,7 @@ def build_mcp(store: Store, data_dir: Path) -> FastMCP:
     async def sync_project(name: str) -> dict[str, Any]:
         """Extrae el codigo de la carpeta del proyecto (sin gastar tokens) y actualiza el grafo."""
         # en un hilo: una sincronizacion larga no debe detener a los demas clientes
-        return await anyio.to_thread.run_sync(run_sync, store, name, data_dir)
+        return await anyio.to_thread.run_sync(ops.sync, store, name, data_dir, semantic)
 
     async def _write(project: str, action: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         """Escribe en el vault y reindexa las notas, en un hilo."""
@@ -67,7 +78,9 @@ def build_mcp(store: Store, data_dir: Path) -> FastMCP:
             except Exception as exc:  # lo escrito ya esta en disco: no repetir la escritura
                 result["warning"] = f"Guardado, pero no se pudo reindexar ({exc}). Usa sync_project"
             return result
-        return await anyio.to_thread.run_sync(run)
+        result = await anyio.to_thread.run_sync(run)
+        _reindex(project)
+        return result
 
     @mcp.tool
     async def init_vault(project: str) -> dict[str, Any]:
@@ -123,9 +136,9 @@ def build_mcp(store: Store, data_dir: Path) -> FastMCP:
         return store.delete_project(name, force or contributions.saved_in_file(store, name))
 
     @mcp.tool
-    def search(query: str, project: str | None = None, limit: int = 8) -> list[dict[str, Any]]:
-        """Busca por palabras en nombres y descripciones (no distingue tildes)."""
-        return store.search(query, project, limit)
+    async def search(query: str, project: str | None = None, limit: int = 8) -> list[dict[str, Any]]:
+        """Busca por palabras y por significado; admite preguntas en espanol. match dice por cual salio."""
+        return await anyio.to_thread.run_sync(ops.search, store, semantic, query, project, limit)
 
     @mcp.tool
     def find_symbols(query: str, project: str | None = None, limit: int = 15) -> list[dict[str, Any]]:
@@ -159,7 +172,9 @@ def build_mcp(store: Store, data_dir: Path) -> FastMCP:
 
     async def _record(project: str, action: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         """Escribe en el grafo y deja copia en .SecondBrain/aportes.jsonl, en un hilo."""
-        return await anyio.to_thread.run_sync(contributions.write, store, project, action)
+        result = await anyio.to_thread.run_sync(contributions.write, store, project, action)
+        _reindex(project)
+        return result
 
     @mcp.tool
     async def upsert_nodes(project: str, nodes: list[NodeIn], author: str = "") -> dict[str, Any]:

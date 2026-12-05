@@ -1,4 +1,4 @@
-"""Punto de entrada: configurar, arrancar y mostrar la conexion MCP."""
+"""Punto de entrada: configurar, arrancar y los comandos de consulta."""
 
 from __future__ import annotations
 
@@ -6,17 +6,13 @@ import argparse
 import json
 import sys
 
-import uvicorn
-
-from secondbrain import __version__
-from secondbrain.app import HOST, create_app
+from secondbrain import __version__, client
 from secondbrain.config import DEFAULT_PORT, Config, load_config, save_config
-from secondbrain.store import SqliteStore
 
 
 def client_help(config: Config) -> str:
     generic = json.dumps({"mcpServers": {"secondbrain": {"url": config.url}}}, indent=2)
-    return (f"Claude Code:\n  claude mcp add --transport http secondbrain {config.url}\n\n"
+    return (f"Claude Code:\n  claude mcp add --scope user --transport http secondbrain {config.url}\n\n"
             f"Cursor y otros clientes con MCP por HTTP:\n{generic}\n")
 
 
@@ -39,30 +35,118 @@ def setup() -> Config:
         if answer.isdigit() and 1024 <= int(answer) <= 65535:
             break
         print("Indica un numero entre 1024 y 65535.")
-    config = save_config(data_dir, int(answer))
+    default = "n" if current and not current.semantic else "s"
+    semantic = _ask("Busqueda por significado (descarga unos 240 MB la primera vez) s/n", default)
+    config = save_config(data_dir, int(answer), semantic.lower().startswith("s"))
     print(f"\nDatos en: {config.data_dir}\n\n{client_help(config)}")
     return config
 
 
 def serve(config: Config) -> None:
+    # importaciones aqui: los comandos de consulta no deben cargar el servidor
+    owner = client.port_owner(config.port)
+    if owner == "secondbrain":
+        raise SystemExit(f"SecondBrain ya esta arrancado en {config.url}")
+    if owner == "otro":
+        raise SystemExit(client.occupied_message(config.port))
+
+    import truststore
+    import uvicorn
+
+    from secondbrain.app import HOST, create_app
+    from secondbrain.semantic import FastEmbedder, SemanticIndex
+    from secondbrain.store import SqliteStore
+
+    truststore.inject_into_ssl()  # usa los certificados del sistema, como el navegador
     store = SqliteStore(config.database)
+    semantic = None
+    if config.semantic:
+        semantic = SemanticIndex(store, FastEmbedder(config.data_dir / "models" / "fastembed"))
+        for project in store.list_projects():
+            semantic.schedule(project["name"])
     print(f"SecondBrain {__version__} en {config.url}  (Ctrl+C para salir)", flush=True)
     try:
-        uvicorn.run(create_app(store, config.data_dir), host=HOST, port=config.port, log_level="warning")
+        uvicorn.run(create_app(store, config.data_dir, semantic), host=HOST, port=config.port,
+                    log_level="warning")
     finally:
+        if semantic:
+            semantic.close()
         store.close()
 
 
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="secondbrain", description="Segundo cerebro local para las IA")
+    commands = parser.add_subparsers(dest="command", metavar="comando")
+
+    def add(name: str, help_text: str, project: bool = False, output: bool = True) -> argparse.ArgumentParser:
+        sub = commands.add_parser(name, help=help_text, description=help_text)
+        if project:
+            sub.add_argument("--project", "-p", default="", help="proyecto (por defecto, el de esta carpeta)")
+        if output:
+            sub.add_argument("--json", action="store_true", help="salida en JSON")
+        return sub
+
+    add("start", "configura la primera vez y arranca el servicio", output=False)
+    add("serve", "arranca el servicio", output=False)
+    add("setup", "vuelve a configurar", output=False)
+    add("mcp-config", "como conectar una IA", output=False)
+    skill = add("skill", "instala la skill /secondbrain de Claude Code", output=False)
+    skill.add_argument("--dir", default="", help="carpeta de destino")
+    add("projects", "lista los proyectos")
+    make = add("backup", "guarda todo el cerebro en un zip")
+    make.add_argument("file", nargs="?", default="", help="destino (por defecto, data/backups)")
+    make.add_argument("--aqui", action="store_true", help="permite guardarla dentro de un proyecto")
+    back = add("restore", "restaura una copia en un cerebro vacio")
+    back.add_argument("file", help="copia .zip")
+    back.add_argument("--base", default="", help="carpeta donde estan ahora los proyectos")
+    back.add_argument("--ruta", action="append", default=[], metavar="nombre=carpeta")
+    back.add_argument("--sin-carpeta", action="store_true", help="restaura aunque falten carpetas")
+    init = add("init", "registra la carpeta actual como proyecto")
+    init.add_argument("--name", default="", help="nombre del proyecto")
+    init.add_argument("--vault", action="store_true", help="crea ademas el vault en .SecondBrain/")
+    add("sync", "extrae e indexa lo que cambio", project=True)
+    query = add("query", "busca por palabras y significado", project=True)
+    query.add_argument("query", help="que buscar")
+    query.add_argument("--all", action="store_true", help="en todos los proyectos")
+    query.add_argument("--limit", type=int, default=8)
+    path = add("path", "camino entre dos elementos", project=True)
+    path.add_argument("source")
+    path.add_argument("target")
+    explain = add("explain", "que es un elemento y con que se relaciona", project=True)
+    explain.add_argument("name")
+    return parser
+
+
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="secondbrain")
-    parser.add_argument("command", nargs="?", default="start", choices=["start", "setup", "serve", "mcp-config"],
-                        help="start (por defecto): configura la primera vez y arranca")
-    command = parser.parse_args(argv).command
-    if command == "setup":
+    for stream in (sys.stdout, sys.stderr):  # los datos llevan acentos y otros alfabetos
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return
+    if args.command == "setup":
         setup()
         return
-    config = load_config() or setup()
-    if command == "mcp-config":
-        print(client_help(config))
+    if args.command == "skill":
+        from pathlib import Path
+
+        from secondbrain.skill import install
+
+        try:
+            target = install(Path(args.dir) if args.dir else None)
+        except (ValueError, OSError) as exc:
+            raise SystemExit(str(exc)) from exc
+        print(f"Skill instalada en {target}\nAbre una sesion nueva de Claude Code y escribe /secondbrain")
         return
-    serve(config)
+    config = load_config() or setup()
+    if args.command == "mcp-config":
+        print(client_help(config))
+    elif args.command in ("start", "serve"):
+        serve(config)
+    else:
+        try:
+            print(client.run(config, args.command, args))
+        except client.CommandError as exc:
+            print(exc, file=sys.stderr)
+            raise SystemExit(exc.code) from exc

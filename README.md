@@ -40,6 +40,50 @@ La extracción usa [graphify](https://pypi.org/project/graphifyy/), no gasta tok
 - No indexa archivos de más de 2 MB.
 - Al volver a sincronizar se conserva lo aportado por las IA.
 
+## Comandos
+
+Con el servicio arrancado, desde la carpeta de un proyecto:
+
+| Comando | Qué hace |
+|---|---|
+| `secondbrain init` | Registra la carpeta (`--vault` crea además el vault) |
+| `secondbrain sync` | Extrae e indexa |
+| `secondbrain query "..."` | Busca (`--all` en todos los proyectos) |
+| `secondbrain path A B` | Camino entre dos elementos |
+| `secondbrain explain X` | Qué es y con qué se relaciona |
+| `secondbrain projects` | Lista los proyectos |
+| `secondbrain backup [archivo]` | Guarda todo el cerebro en un zip |
+| `secondbrain restore copia.zip` | Lo restaura en un cerebro vacío |
+| `secondbrain skill` | Instala `/secondbrain` en Claude Code |
+
+Admiten `--project nombre` y `--json`. No gastan tokens.
+
+Si otro programa usa el puerto 8765, SecondBrain lo avisa: cámbialo con `start.bat setup`.
+
+En Windows, para usarlos desde cualquier carpeta añade al `PATH` la carpeta `bin` del repositorio
+(después de haber arrancado una vez con `start.bat`). En otros sistemas, `uv run secondbrain ...` desde el repositorio.
+
+En Claude Code, `/secondbrain query ...` (y `sync`, `path`, `explain`) hace que la IA redacte la
+respuesta; eso sí gasta tokens.
+
+## Cambiar de PC
+
+1. En el PC viejo: `secondbrain backup` (se guarda en `data/backups`).
+2. En el nuevo: clona tus proyectos, arranca SecondBrain y ejecuta `secondbrain restore copia.zip --base D:\proyectos`
+   (o `--ruta nombre=carpeta` para cada uno).
+
+La copia lleva grafo, aportes y notas. No lleva código, modelos, vectores ni la configuración, y deja fuera los
+archivos con nombre sensible (no revisa el contenido). Trátala como privada. Restaurar nunca sobrescribe archivos
+ni añade notas a un vault que ya exista, y solo funciona sobre un cerebro vacío.
+
+## Búsqueda
+
+`search` combina palabras y significado, así que admite preguntas en español. Usa un modelo local
+(`paraphrase-multilingual-MiniLM-L12-v2`, Apache-2.0) que se descarga la primera vez (unos 240 MB) y después
+funciona sin red. Los vectores se calculan en segundo plano; mientras tanto se busca por palabras.
+En inglés sobre textos en español acierta bastante peor. Se desactiva con `"semantic_search": false`
+en `secondbrain.local.json`.
+
 ## Notas y backlog
 
 Cada proyecto tiene un vault de Obsidian, que escriben las IA y puedes leer cuando quieras.

@@ -23,6 +23,7 @@ def home_dir() -> Path:
 class Config:
     data_dir: Path
     port: int = DEFAULT_PORT
+    semantic: bool = True
 
     @property
     def database(self) -> Path:
@@ -46,13 +47,13 @@ def load_config() -> Config | None:
     # Una ruta relativa se resuelve contra la carpeta de SecondBrain, para poder moverla.
     if not data_dir.is_absolute():
         data_dir = home_dir() / data_dir
-    return Config(data_dir, int(raw.get("port", DEFAULT_PORT)))
+    return Config(data_dir, int(raw.get("port", DEFAULT_PORT)), bool(raw.get("semantic_search", True)))
 
 
-def save_config(data_dir: str, port: int) -> Config:
+def save_config(data_dir: str, port: int, semantic: bool = True) -> Config:
     path = config_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"data_dir": data_dir, "port": port}, indent=2), encoding="utf-8")
+    path.write_text(json.dumps({"data_dir": data_dir, "port": port, "semantic_search": semantic}, indent=2), encoding="utf-8")
     config = load_config()
     assert config is not None
     return config

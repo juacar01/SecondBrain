@@ -10,6 +10,8 @@ dependencies = [
     "fastmcp==4.2.4",
     "graphifyy==0.9.108",
     "pyyaml==6.0.4",
+    "fastembed==0.9.1",
+    "truststore==0.10.5",
     "sqlite-vec==0.1.9",
 ]
 

@@ -24,7 +24,7 @@ class Server:
     def __init__(self, home, prelude=""):
         self.home, self.port, self.prelude = home, _free_port(), prelude
         (home / "secondbrain.local.json").write_text(
-            json.dumps({"data_dir": "data", "port": self.port}), encoding="utf-8")
+            json.dumps({"data_dir": "data", "port": self.port, "semantic_search": False}), encoding="utf-8")
         self.url = f"http://127.0.0.1:{self.port}"
         self.process = None
 

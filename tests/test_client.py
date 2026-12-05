@@ -21,6 +21,13 @@ def serving(answer):
             self.rfile.read(int(self.headers["Content-Length"]))
             answer(self)
 
+        def do_GET(self):  # /health: asi el cliente sabe que al otro lado sigue SecondBrain
+            body = b'{"status": "ok", "version": "t"}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
         def log_message(self, *args):
             pass
 
@@ -56,7 +63,8 @@ def test_conexion_cortada_no_se_confunde_con_servicio_parado():
 
     with serving(answer) as config, pytest.raises(client.CommandError) as error:
         client.call(config, "backup", {})
-    assert "Se corto la conexion" in str(error.value) or "otro programa" in str(error.value)
+    assert "Se corto la conexion" in str(error.value)
+    assert error.value.code == client.NOT_RUNNING
 
 
 def test_sin_servicio_pide_arrancarlo():

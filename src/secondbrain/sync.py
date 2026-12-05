@@ -59,7 +59,7 @@ def sync_project(store: Store, name: str, data_dir: Path) -> dict[str, Any]:
         raise ValueError(f"El proyecto '{name}' no tiene root_path: no hay codigo que indexar")
     root = check_root(project["root_path"])
     lock = _locks[name]
-    if not lock.acquire(blocking=False):
+    if not lock.acquire(timeout=TIMEOUT_SECONDS):  # espera a la que este en marcha
         raise ValueError(f"Ya hay una sincronizacion de '{name}' en curso")
     try:
         cache_dir = data_dir / "cache" / "extract" / re.sub(r"[^\w.-]", "_", name)

@@ -19,6 +19,8 @@ MARK = "generated-by: secondbrain"
 STATUSES = ("Backlog", "Ready", "In Progress", "In Review / QA", "Blocked", "Done")
 WIP_LIMITS = {"Ready": 7, "In Progress": 2, "In Review / QA": 3}
 PRIORITIES = ("P0", "P1", "P2", "P3")
+# nombres abreviados que aparecen en notas escritas a mano o por otras herramientas
+STATUS_ALIASES = {s.lower(): s for s in STATUSES} | {"in review": "In Review / QA", "review": "In Review / QA"}
 
 TEMPLATE = """---
 id: BL-XXX
@@ -76,7 +78,7 @@ def _tasks(vault: Vault) -> list[dict[str, Any]]:
         priority = str(meta.get("priority") or "")
         tasks.append({"id": f"BL-{int(match.group(1)):03d}", "number": int(match.group(1)), "path": path,
                       "title": _one_line(meta.get("title") or (heading.group(1) if heading else path.stem)), "note": path.stem,
-                      "status": status if status in STATUSES else "Backlog",
+                      "status": STATUS_ALIASES.get(status.strip().lower(), status.strip() or "Backlog"),
                       "priority": priority if priority in PRIORITIES else "P2",
                       "category": _one_line(meta.get("category") or ""), "area": _one_line(meta.get("area") or ""),
                       "progress": _one_line(meta.get("progress") or "0/0")})
@@ -97,7 +99,8 @@ def regenerate(vault: Vault, next_id: int = 0) -> None:
              "Generado por SecondBrain a partir de la nota de cada tarea. Tablero: [[Backlog-Kanban]]"]
     board = ["---", "kanban-plugin: board", MARK, "---", ""]
     for status in STATUSES:
-        items = [t for t in tasks if t["status"] == status]
+        # un estado desconocido no puede hacer desaparecer la tarea del tablero
+        items = [t for t in tasks if (t["status"] if t["status"] in STATUSES else "Backlog") == status]
         limit = f" (WIP: {len(items)}/{WIP_LIMITS[status]})" if status in WIP_LIMITS else ""
         table += ["", f"## {status}{limit}", ""]
         if items:

@@ -149,3 +149,7 @@ def test_un_vault_existente_no_se_reorganiza(store, project, tmp_path):
         ("BL-009", "Algo pendiente", "Ready")]
     with pytest.raises(ValueError):
         backlog.update_task(vault, "BL-009", status="Done")
+    for number, status in ((10, "In Review"), (11, "En pausa")):
+        (root / "vault" / "00-Dashboard" / "Backlog" / f"BL-0{number}-x.md").write_text(
+            f"---\nstatus: {status}\n---\n\n# BL-0{number}: X\n", encoding="utf-8")
+    assert [t["status"] for t in backlog.list_tasks(vault)] == ["Ready", "In Review / QA", "En pausa"]

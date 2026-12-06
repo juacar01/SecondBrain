@@ -15,7 +15,7 @@ def _kinds():
     return ["sqlite", pytest.param("docker", marks=pytest.mark.docker)]
 
 
-def make_store(kind, tmp_path, name="test"):
+def _make(kind, tmp_path, name="test"):
     """Un almacen limpio del tipo pedido. El Docker usa un namespace propio y lo borra al terminar."""
     if kind == "sqlite":
         return SqliteStore(tmp_path / f"{name}.db"), lambda s: s.close()
@@ -34,10 +34,16 @@ def make_store(kind, tmp_path, name="test"):
     return instance, finish
 
 
+@pytest.fixture
+def make_store(tmp_path):
+    """Fabrica de almacenes limpios: make_store("sqlite" | "docker", nombre) -> (almacen, cerrar)."""
+    return lambda kind, name="test": _make(kind, tmp_path, name)
+
+
 @pytest.fixture(params=_kinds())
 def store(request, tmp_path):
     """Las pruebas del contrato Store corren contra SQLite y, si hay un par de pruebas, contra Docker."""
-    instance, finish = make_store(request.param, tmp_path)
+    instance, finish = _make(request.param, tmp_path)
     yield instance
     finish(instance)
 

@@ -5,20 +5,19 @@ import pytest
 from secondbrain import backup
 from secondbrain.models import EdgeIn, NodeIn
 from secondbrain.store import SqliteStore
-from tests.conftest import make_store
 
 pytestmark = pytest.mark.docker
 
 
 @pytest.fixture
-def docker(tmp_path):
-    instance, finish = make_store("docker", tmp_path)
+def docker(make_store):
+    instance, finish = make_store("docker")
     yield instance
     finish(instance)
 
 
-def test_dos_espacios_no_se_ven(docker, tmp_path):
-    other, finish = make_store("docker", tmp_path, "otro")
+def test_dos_espacios_no_se_ven(docker, make_store):
+    other, finish = make_store("docker", "otro")
     try:
         docker.create_project("demo")
         docker.upsert_nodes("demo", [NodeIn(id="x", name="solo mio")], "ai")
@@ -82,7 +81,7 @@ def test_busqueda_con_raices_y_nombre_primero(docker):
     assert docker.search("", "demo") == []
 
 
-def test_copia_entre_modos_en_los_dos_sentidos(docker, tmp_path):
+def test_copia_entre_modos_en_los_dos_sentidos(docker, make_store, tmp_path):
     docker.create_project("demo", "d")
     docker.upsert_nodes("demo", [NodeIn(id="a", name="a"), NodeIn(id="b", name="b")], "ai")
     docker.upsert_edges("demo", [EdgeIn(source="a", target="b", relation="usa")], "ai")
@@ -90,7 +89,7 @@ def test_copia_entre_modos_en_los_dos_sentidos(docker, tmp_path):
     data, _ = backup.create(docker)
     backup.restore(sqlite, data)
     assert [r["name"] for r in sqlite.find_symbols("a")] == ["a"] and sqlite.list_projects()[0]["edges"] == 1
-    other, finish = make_store("docker", tmp_path, "dos")
+    other, finish = make_store("docker", "dos")
     try:
         sqlite_data, _ = backup.create(sqlite)
         backup.restore(other, sqlite_data)

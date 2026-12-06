@@ -60,6 +60,20 @@ Con el servicio arrancado, desde la carpeta de un proyecto:
 
 Admiten `--project nombre` y `--json`. No gastan tokens.
 
+## Web
+
+Con el servicio arrancado, abre `http://127.0.0.1:<puerto>/` (el puerto que elegiste; `localhost` también vale).
+Sin terminal puedes registrar la carpeta de un proyecto, sincronizarlo y ver el estado del trabajo, buscar,
+explorar el grafo por vecindad (nunca se carga entero: como mucho unos 120 elementos alrededor del elegido),
+leer las notas y ver el backlog. Notas y backlog son de solo lectura en la web.
+
+- No usa CDN ni descarga nada: los archivos van dentro del paquete.
+- Todo el texto de proyectos y notas se pinta como texto, y la política de seguridad de la página solo permite
+  cargar recursos del propio servicio.
+
+Para que arranque con tu sesión de Windows (opcional, no se hace solo): `secondbrain autostart install`
+(`status` y `uninstall` también). Crea `SecondBrain.vbs` en la carpeta Inicio y lo lanza sin ventana.
+
 Si otro programa usa el puerto 8765, SecondBrain lo avisa: cámbialo con `start.bat setup`.
 
 En Windows, para usarlos desde cualquier carpeta añade al `PATH` la carpeta `bin` del repositorio

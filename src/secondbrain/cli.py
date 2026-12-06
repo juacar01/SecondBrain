@@ -92,6 +92,9 @@ def build_parser() -> argparse.ArgumentParser:
     add("mcp-config", "como conectar una IA", output=False)
     skill = add("skill", "instala la skill /secondbrain de Claude Code", output=False)
     skill.add_argument("--dir", default="", help="carpeta de destino")
+    auto = add("autostart", "arranca SecondBrain con la sesion de Windows (opcional)", output=False)
+    auto.add_argument("action", choices=["install", "uninstall", "status"])
+    auto.add_argument("--carpeta", default="", help="carpeta de destino (por defecto, Inicio de Windows)")
     add("projects", "lista los proyectos")
     make = add("backup", "guarda todo el cerebro en un zip")
     make.add_argument("file", nargs="?", default="", help="destino (por defecto, data/backups)")
@@ -142,6 +145,23 @@ def main(argv: list[str] | None = None) -> None:
         except (ValueError, OSError) as exc:
             raise SystemExit(str(exc)) from exc
         print(f"Skill instalada en {target}\nAbre una sesion nueva de Claude Code y escribe /secondbrain")
+        return
+    if args.command == "autostart":
+        from pathlib import Path
+
+        from secondbrain import autostart
+
+        folder = Path(args.carpeta) if args.carpeta else None
+        try:
+            if args.action == "install":
+                print(f"Instalado: {autostart.install(folder)}")
+                print("SecondBrain arrancara al iniciar sesion, sin ventana.")
+            elif args.action == "uninstall":
+                print("Quitado." if autostart.uninstall(folder) else "No estaba instalado.")
+            else:
+                print("Instalado" if autostart.status(folder) else "No instalado")
+        except (ValueError, OSError) as exc:
+            raise SystemExit(str(exc)) from exc
         return
     config = load_config() or setup()
     if args.command == "mcp-config":

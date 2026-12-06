@@ -17,6 +17,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from secondbrain import background, backup, ops
+from secondbrain.vault import backlog, notes
 from secondbrain.semantic import SemanticIndex
 from secondbrain.store import Store
 
@@ -48,6 +49,7 @@ def register(mcp: FastMCP, store: Store, data_dir: Path, semantic: SemanticIndex
         result = store.list_projects()
         for item in result:
             item["last_auto_sync"] = background.last(store, item["name"])
+            item["syncing"] = syncer.running(item["name"])
         if semantic:
             for item in result:
                 item["semantic"] = semantic.status(item["name"])
@@ -87,6 +89,39 @@ def register(mcp: FastMCP, store: Store, data_dir: Path, semantic: SemanticIndex
                 semantic.schedule(name)
         return report
 
+    BRIEF = ("id", "kind", "name", "file_path", "start_line")
+
+    def graph(body: dict[str, Any]) -> dict[str, Any]:
+        """Vecindad de un nodo, siempre acotada: la web nunca recibe el grafo entero."""
+        name = project(body)
+        node = ops.resolve_node(store, name, body["node"])
+        depth = max(1, min(int(body.get("depth", 1)), 2))
+        near = store.neighbors(name, node["id"], depth, max(1, min(int(body.get("limit", 60)), 120)))
+        found = [{k: node[k] for k in BRIEF} | {"distance": 0}] + [{k: n[k] for k in BRIEF + ("distance",)}
+                                                                   for n in near["neighbors"]]
+        ids = {n["id"] for n in found}
+        edges = [{k: e[k] for k in ("source", "target", "relation", "confidence")}
+                 for e in near["edges"] if e["source"] in ids and e["target"] in ids]
+        return {"project": name, "start": node["id"], "nodes": found, "edges": edges, "truncated": near["truncated"]}
+
+    def top(body: dict[str, Any]) -> dict[str, Any]:
+        name = project(body)
+        return {"project": name, "nodes": store.god_nodes(name, max(1, min(int(body.get("limit", 25)), 60)))}
+
+    def list_notes(body: dict[str, Any]) -> dict[str, Any]:
+        return notes.list_notes(store.get_project(project(body)))
+
+    def read_note(body: dict[str, Any]) -> dict[str, Any]:
+        return notes.read_note(store.get_project(project(body)), str(body["note"]), int(body.get("offset", 0)))
+
+    def list_backlog(body: dict[str, Any]) -> list[dict[str, Any]]:
+        return backlog.list_tasks(notes.require_vault(store.get_project(project(body))), str(body.get("status", "")))
+
+    route("graph", graph)
+    route("top", top)
+    route("notes", list_notes)
+    route("note", read_note)
+    route("backlog", list_backlog)
     route("backup", make_backup)
     route("restore", restore)
     route("projects", projects)

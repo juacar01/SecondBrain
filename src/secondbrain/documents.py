@@ -178,3 +178,38 @@ def delete(store: Store, data_dir: Path, project: str, document: str) -> dict[st
     stats = store.replace_extraction(project, ORIGIN_PREFIX + digest, [], [], [])
     shutil.rmtree(folder)
     return {"project": project, "document": f"doc:{digest}", "name": name, "removed_nodes": stats["removed"]}
+
+
+UPLOAD_NAME_RE = re.compile(r"[^\w .()\-]+")
+
+
+def upload_name(raw: str, ocr: bool) -> str:
+    """Nombre seguro para un archivo subido: sin carpetas, sin caracteres raros, tipo admitido y no sensible."""
+    name = UPLOAD_NAME_RE.sub("_", Path(raw.replace("\\", "/")).name).strip(" .")[:120]
+    suffix = Path(name).suffix.lower()
+    if not name or not suffix:
+        raise ValueError("El archivo necesita un nombre con extension")
+    if suffix not in converter.ALLOWED | converter.IMAGES:
+        raise ValueError(f"Tipo de archivo no admitido: {suffix} (admitidos: {', '.join(sorted(converter.ALLOWED))};"
+                         " imagenes con OCR)")
+    if suffix in converter.IMAGES and not ocr:
+        raise ValueError(f"{name} es una imagen: solo se puede leer con OCR")
+    if SENSITIVE_RE.search(name):
+        raise ValueError(f"Archivo sensible: no se admite {name}")
+    return name
+
+
+def save_upload(data_dir: Path, project: str, raw_name: str, content: bytes, ocr: bool) -> Path:
+    """Guarda lo subido en el inbox del proyecto. Nunca pisa un archivo distinto con el mismo nombre."""
+    if len(content) > converter.MAX_BYTES:
+        raise ValueError(f"El archivo supera {converter.MAX_BYTES // 1_000_000} MB")
+    name = upload_name(raw_name, ocr)
+    folder = inbox_dir(data_dir, project)
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / name
+    if target.exists() and target.read_bytes() != content:
+        stem, suffix = target.stem, target.suffix
+        target = folder / f"{stem}-{hashlib.sha256(content).hexdigest()[:8]}{suffix}"
+    if not target.exists():
+        target.write_bytes(content)
+    return target

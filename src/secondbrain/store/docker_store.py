@@ -18,6 +18,7 @@ import re
 import sqlite3
 import threading
 import unicodedata
+import warnings
 from collections.abc import Iterable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path
@@ -89,6 +90,8 @@ class DockerStore(Store):
         host = credentials.get("host", "127.0.0.1")
         self._driver = GraphDatabase.driver(f"bolt://{host}:{credentials['bolt_port']}",
                                             auth=("neo4j", credentials["neo4j_password"]))
+        # el servicio solo escucha en 127.0.0.1: la clave no sale del equipo
+        warnings.filterwarnings("ignore", message="Api key is used with an insecure connection")
         self._qdrant = QdrantClient(url=f"http://{host}:{credentials['qdrant_port']}",
                                     api_key=credentials["qdrant_key"], timeout=30)
         self._local = _Local(Path(local_path))

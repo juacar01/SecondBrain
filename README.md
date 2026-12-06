@@ -75,6 +75,7 @@ proyecto (`<datos>/inbox/<proyecto>/`). `secondbrain documents` los lista; las I
   descargar nada. Es un respaldo: **no reconoce tildes ni la eñe** y las cifras pueden fallar. El texto queda marcado
   como OCR y el original se conserva. Si ya habías ingerido el archivo sin `--ocr`, se vuelve a convertir.
 - La conversión corre en un proceso aparte y sin red.
+- Desde la web (pestaña Documentos) puedes subir un archivo (hasta 50 MB) y marcar «Leer con OCR». Se guarda en el inbox del proyecto y se ingiere en segundo plano, de uno en uno; la pestaña muestra el estado de cada trabajo. La lista de trabajos solo vive en memoria: si reinicias el servicio, lo subido sigue en el inbox y `secondbrain ingest` (sin archivo) lo ingiere.
 - La copia de seguridad incluye los originales y el texto convertido (hasta 100 MB en total; si no caben, lo avisa) y los restaura en la carpeta de datos sin repetir la conversión.
 - `secondbrain documents --borrar doc:...` quita un documento (sus nodos, su original guardado y su texto) sin tocar tu archivo. La pestaña Documentos de la web los lista.
 

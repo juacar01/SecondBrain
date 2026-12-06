@@ -5,9 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from secondbrain import __version__, client
-from secondbrain.config import DEFAULT_PORT, Config, load_config, save_config
+from secondbrain.config import DEFAULT_PORT, Config, home_dir, load_config, save_config
 
 
 def client_help(config: Config) -> str:
@@ -23,6 +24,44 @@ def _ask(question: str, default: str) -> str:
         return input(f"{question} [{default}]: ").strip() or default
     except EOFError:  # en Windows, NUL cuenta como terminal
         return default
+
+
+def _ask_store(current: str, data_dir: Path) -> str:
+    """Pregunta el almacen. Elegir Docker comprueba que se puede usar; si no, se queda en el que habia."""
+    while True:
+        answer = _ask("Almacen de datos: sqlite (sin instalar nada) o docker (Neo4j + Qdrant, necesita Docker)",
+                      current).lower()
+        if answer in ("sqlite", "docker"):
+            break
+        print("Escribe sqlite o docker.")
+    if answer == "sqlite":
+        return "sqlite"
+    from secondbrain.store import docker_env
+
+    try:
+        import neo4j  # noqa: F401
+        import qdrant_client  # noqa: F401
+    except ImportError:
+        print("Falta el extra de Docker: ejecuta 'uv sync --extra docker' y vuelve a configurar. Se mantiene "
+              f"el almacen {current}.")
+        return current
+    try:
+        states = (docker_env.container_state(docker_env.REAL.neo4j), docker_env.container_state(docker_env.REAL.qdrant))
+    except docker_env.DockerError as exc:
+        print(f"{exc}. Se mantiene el almacen {current}.")
+        return current
+    if not all(states) or not docker_env.credentials_path(data_dir, docker_env.REAL).exists():
+        create = _ask("Crear ahora los contenedores secondbrain-neo4j y secondbrain-qdrant (solo 127.0.0.1; "
+                      "descarga unos 1,2 GB si faltan las imagenes) s/n", "n")
+        if not create.lower().startswith("s"):
+            print(f"Sin contenedores no se puede usar Docker. Se mantiene el almacen {current}.")
+            return current
+        try:
+            docker_env.up(data_dir)
+        except docker_env.DockerError as exc:
+            print(f"{exc}. Se mantiene el almacen {current}.")
+            return current
+    return "docker"
 
 
 def setup() -> Config:
@@ -61,10 +100,13 @@ def serve(config: Config) -> None:
 
     from secondbrain.app import HOST, create_app
     from secondbrain.semantic import FastEmbedder, SemanticIndex
-    from secondbrain.store import SqliteStore
+    from secondbrain.store.factory import StoreUnavailable, open_store
 
     truststore.inject_into_ssl()  # usa los certificados del sistema, como el navegador
-    store = SqliteStore(config.database)
+    try:
+        store = open_store(config)
+    except StoreUnavailable as exc:
+        raise SystemExit(str(exc)) from exc
     semantic = None
     if config.semantic:
         semantic = SemanticIndex(store, FastEmbedder(config.data_dir / "models" / "fastembed"))
@@ -156,8 +198,6 @@ def main(argv: list[str] | None = None) -> None:
         setup()
         return
     if args.command == "skill":
-        from pathlib import Path
-
         from secondbrain.skill import install
 
         try:
@@ -167,8 +207,6 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Skill instalada en {target}\nAbre una sesion nueva de Claude Code y escribe /secondbrain")
         return
     if args.command == "autostart":
-        from pathlib import Path
-
         from secondbrain import autostart
 
         folder = Path(args.carpeta) if args.carpeta else None

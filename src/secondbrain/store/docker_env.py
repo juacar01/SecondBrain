@@ -171,6 +171,7 @@ def down(data_dir: Path, stack: Stack = REAL, delete_data: bool = False) -> dict
     removed = []
     for name in (stack.neo4j, stack.qdrant):
         if container_state(name):
+            _docker("stop", "-t", "60", name, check=False, timeout=120)
             _docker("rm", "-f", "-v", name)  # -v solo quita volumenes anonimos; los con nombre son los datos
             removed.append(name)
     deleted = []
@@ -186,7 +187,7 @@ def stop(stack: Stack = REAL) -> list[str]:
     stopped = []
     for name in (stack.neo4j, stack.qdrant):
         if container_state(name) == "running":
-            _docker("stop", name)
+            _docker("stop", "-t", "60", name, timeout=120)  # parada limpia: Neo4j necesita mas de 10 s
             stopped.append(name)
     return stopped
 

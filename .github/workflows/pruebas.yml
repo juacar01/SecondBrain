@@ -53,4 +53,4 @@ jobs:
         run: |
           echo '{"stack":"ci","bolt_port":27687,"qdrant_port":26333,"neo4j_password":"clave-solo-de-ci-1234","qdrant_key":"clave-qdrant-solo-de-ci"}' > "$RUNNER_TEMP/docker-test.json"
           echo "SECONDBRAIN_TEST_DOCKER=$RUNNER_TEMP/docker-test.json" >> "$GITHUB_ENV"
-      - run: uv run pytest -q tests/test_store.py tests/test_docker_store.py
+      - run: uv run pytest -q tests/test_store.py tests/test_docker_store.py tests/test_semantic.py tests/test_modo_docker.py

@@ -14,7 +14,9 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from secondbrain import __version__
+import re
+
+from secondbrain import __version__, converter, documents
 from secondbrain.files import SENSITIVE_RE, check_root
 from secondbrain.store import Store
 from secondbrain.vault.location import HOME_DIR, PROJECT_FILE, find_vault
@@ -22,6 +24,8 @@ from secondbrain.vault.location import HOME_DIR, PROJECT_FILE, find_vault
 FORMAT = 1
 MAX_FILE_BYTES = 2_000_000
 SMALL_FILES = (f"{HOME_DIR}/{PROJECT_FILE}", f"{HOME_DIR}/aportes.jsonl")
+MAX_DOCUMENT_BYTES = 100_000_000  # originales y texto de los documentos ingeridos, en total
+DOCUMENT_MEMBER_RE = re.compile(r"documents/(\d+)/([0-9a-f]{16})/(meta\.json|document\.md|original\.[a-z0-9]{1,5})")
 
 
 def _project_files(root: Path) -> tuple[str, list[Path], int]:
@@ -44,12 +48,31 @@ def _project_files(root: Path) -> tuple[str, list[Path], int]:
     return vault.path.relative_to(root).as_posix(), files, skipped
 
 
-def create(store: Store) -> tuple[bytes, dict[str, Any]]:
+def _document_files(data_dir: Path | None, project: str) -> tuple[list[tuple[Path, str]], int]:
+    """(archivo, ruta en la copia sin prefijo) de los documentos ingeridos, y cuantos no caben en el limite."""
+    if not data_dir:
+        return [], 0
+    found: list[tuple[Path, str]] = []
+    skipped = used = 0
+    for meta in sorted(documents.documents_dir(data_dir, project).glob("*/meta.json")):
+        folder = meta.parent
+        files = [meta, folder / "document.md", *sorted(folder.glob("original.*"))]
+        files = [f for f in files if f.is_file()]
+        size = sum(f.stat().st_size for f in files)
+        if used + size > MAX_DOCUMENT_BYTES:
+            skipped += 1
+            continue
+        used += size
+        found += [(f, f"{folder.name}/{f.name}") for f in files]
+    return found, skipped
+
+
+def create(store: Store, data_dir: Path | None = None) -> tuple[bytes, dict[str, Any]]:
     records = list(store.export_records())
     manifest: dict[str, Any] = {"format": FORMAT, "version": __version__,
                                 "created": datetime.now(timezone.utc).isoformat(timespec="seconds"), "projects": []}
     buffer = io.BytesIO()
-    total = skipped = 0
+    total = skipped = doc_files = doc_skipped = 0
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("records.jsonl", "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records))
         for index, project in enumerate(p for p in records if p["type"] == "project"):
@@ -63,9 +86,15 @@ def create(store: Store) -> tuple[bytes, dict[str, Any]]:
                     archive.write(path, f"files/{index}/{path.relative_to(root).as_posix()}")
                 total += len(files)
             manifest["projects"].append(entry)
+            files, too_many = _document_files(data_dir, project["name"])
+            doc_skipped += too_many
+            for path, relative in files:
+                archive.write(path, f"documents/{index}/{relative}")
+            doc_files += len(files)
         archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
     return buffer.getvalue(), {"projects": len(manifest["projects"]), "files": total, "skipped": skipped,
-                               "nodes": sum(r["type"] == "node" for r in records)}
+                               "nodes": sum(r["type"] == "node" for r in records),
+                               "document_files": doc_files, "documents_skipped": doc_skipped}
 
 
 def _read(data: bytes) -> tuple[zipfile.ZipFile, dict[str, Any], list[dict[str, Any]]]:
@@ -105,8 +134,27 @@ def _target(root: Path, relative: str, vault: str) -> Path:
     return path
 
 
+def _document_writes(archive: zipfile.ZipFile, manifest: dict[str, Any], data_dir: Path | None) -> list[tuple[Path, str]]:
+    """Destinos de los documentos de la copia. Cualquier ruta que no sea exactamente lo esperado la rechaza."""
+    names = {int(p["index"]): p["name"] for p in manifest["projects"]}
+    writes: list[tuple[Path, str]] = []
+    for member in archive.namelist():
+        if not member.startswith("documents/"):
+            continue
+        match = DOCUMENT_MEMBER_RE.fullmatch(member)
+        if not match or int(match.group(1)) not in names:
+            raise ValueError(f"La copia contiene una ruta no permitida: {member}")
+        filename = match.group(3)
+        if filename.startswith("original.") and "." + filename.split(".", 1)[1] not in converter.ALLOWED | converter.IMAGES:
+            raise ValueError(f"La copia contiene un tipo de archivo no permitido: {member}")
+        if data_dir:
+            writes.append((documents.documents_dir(data_dir, names[int(match.group(1))]) / match.group(2) / filename,
+                           member))
+    return writes
+
+
 def restore(store: Store, data: bytes, roots: dict[str, str] | None = None, base: str = "",
-            dry_run: bool = False) -> dict[str, Any]:
+            dry_run: bool = False, data_dir: Path | None = None) -> dict[str, Any]:
     """Restaura en un almacen vacio. Nunca sobrescribe archivos ni anade notas a un vault que ya exista."""
     archive, manifest, records = _read(data)
     if store.list_projects():
@@ -144,9 +192,10 @@ def restore(store: Store, data: bytes, roots: dict[str, str] | None = None, base
         if vault == "vault" and not has_vault:
             vault_dirs.append(root / vault / ".obsidian")  # sin ella no se reconoce como vault
 
+    doc_writes = _document_writes(archive, manifest, data_dir)
     report = {"projects": [p["name"] for p in manifest["projects"]], "created": manifest["created"],
               "missing_folders": missing, "files_written": len(writes), "files_kept": len(kept),
-              "dry_run": dry_run}
+              "document_files": len(doc_writes), "dry_run": dry_run}
     if dry_run:
         return report
 
@@ -156,7 +205,7 @@ def restore(store: Store, data: bytes, roots: dict[str, str] | None = None, base
     store.import_records(records)
     for folder in vault_dirs:
         folder.mkdir(parents=True, exist_ok=True)
-    for path, member in writes:
+    for path, member in writes + doc_writes:
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
             with path.open("xb") as stream:  # nunca sobrescribe

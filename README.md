@@ -75,7 +75,8 @@ proyecto (`<datos>/inbox/<proyecto>/`). `secondbrain documents` los lista; las I
   descargar nada. Es un respaldo: **no reconoce tildes ni la eñe** y las cifras pueden fallar. El texto queda marcado
   como OCR y el original se conserva. Si ya habías ingerido el archivo sin `--ocr`, se vuelve a convertir.
 - La conversión corre en un proceso aparte y sin red.
-- La copia de seguridad conserva el texto convertido, pero **todavía no los originales**.
+- La copia de seguridad incluye los originales y el texto convertido (hasta 100 MB en total; si no caben, lo avisa) y los restaura en la carpeta de datos sin repetir la conversión.
+- `secondbrain documents --borrar doc:...` quita un documento (sus nodos, su original guardado y su texto) sin tocar tu archivo. La pestaña Documentos de la web los lista.
 
 ## Web
 

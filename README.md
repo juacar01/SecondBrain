@@ -60,6 +60,19 @@ Con el servicio arrancado, desde la carpeta de un proyecto:
 
 Admiten `--project nombre` y `--json`. No gastan tokens.
 
+## Documentos (Word, Excel, PDF...)
+
+`secondbrain ingest ruta/al/archivo.docx` convierte el documento a texto y lo hace buscable
+(`docx`, `xlsx`, `pdf`, `html`, `csv`, `txt` y `md`; hasta 50 MB). Sin archivo, ingiere lo que haya en el inbox del
+proyecto (`<datos>/inbox/<proyecto>/`). `secondbrain documents` los lista; las IA usan `ingest_file` y `list_documents`.
+
+- Solo se admiten archivos de la carpeta del proyecto o de su inbox, y nunca los que parezcan claves.
+- El original y el Markdown convertido se guardan en `<datos>/documents/`, no en tu proyecto. Cada sección o página
+  es un nodo que enlaza con el documento. Ingerir el mismo archivo otra vez no duplica nada.
+- Los PDF se leen página a página. Si una página no tiene texto (una imagen escaneada) se avisa: haría falta OCR.
+- La conversión corre en un proceso aparte y sin red.
+- La copia de seguridad conserva el texto convertido, pero **todavía no los originales**.
+
 ## Web
 
 Con el servicio arrancado, abre `http://127.0.0.1:<puerto>/` (el puerto que elegiste; `localhost` también vale).

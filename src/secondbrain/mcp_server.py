@@ -10,7 +10,7 @@ from typing import Any
 import anyio
 from fastmcp import FastMCP
 
-from secondbrain import __version__, contributions, ops
+from secondbrain import __version__, contributions, documents, ops
 from secondbrain.files import check_root, read_node_content
 from secondbrain.models import EdgeIn, NodeIn
 from secondbrain.semantic import SemanticIndex
@@ -129,6 +129,27 @@ def build_mcp(store: Store, data_dir: Path, semantic: SemanticIndex | None = Non
     def list_backlog(project: str, status: str = "") -> list[dict[str, Any]]:
         """Tareas abiertas, o las de un estado."""
         return backlog.list_tasks(notes.require_vault(store.get_project(project)), status)
+
+    @mcp.tool
+    async def ingest_file(project: str, path: str = "") -> dict[str, Any]:
+        """Convierte un documento (docx, xlsx, pdf, html, csv, txt, md) a texto buscable.
+
+        path: ruta absoluta de un archivo de la carpeta del proyecto o de su inbox. Sin path, ingiere el inbox.
+        Se conserva el original; los PDF sin texto (imagenes) se avisan. Es lento con archivos grandes.
+        """
+        def run() -> dict[str, Any]:
+            if path:
+                return documents.ingest(store, data_dir, project, path)
+            return documents.ingest_inbox(store, data_dir, project)
+        result = await anyio.to_thread.run_sync(run)
+        _reindex(project)
+        return result
+
+    @mcp.tool
+    def list_documents(project: str) -> list[dict[str, Any]]:
+        """Documentos ingeridos de un proyecto."""
+        store.get_project(project)
+        return documents.list_documents(data_dir, project)
 
     @mcp.tool
     def delete_project(name: str, force: bool = False) -> dict[str, Any]:

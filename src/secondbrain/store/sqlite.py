@@ -582,16 +582,23 @@ class SqliteStore(Store):
             raise ValueError("Formato de copia no reconocido")
         tables = {"project": "projects", "node": "nodes", "edge": "edges", "orphan_edge": "orphan_edges"}
         with self._lock:
-            if self._db.execute("SELECT 1 FROM projects LIMIT 1").fetchone():
-                raise ValueError("Solo se puede restaurar en un almacen vacio")
             allowed = {t: {r["name"] for r in self._db.execute(f"PRAGMA table_info({t})")}
                        for t in tables.values()}
             with self._db:  # todo o nada
+                imported: set[str] = set()
                 for record in iterator:
                     table = tables.get(record.get("type", ""))
                     if table is None:
                         raise ValueError(f"Tipo de registro desconocido: {record.get('type')}")
                     row = {k: v for k, v in record.items() if k != "type"}
+                    if table == "projects":
+                        if self._db.execute("SELECT 1 FROM projects WHERE name = ?", (row.get("name"),)).fetchone():
+                            raise ValueError(f"Ya existe el proyecto '{row.get('name')}': solo se restaura en un "
+                                             "almacen vacio o con proyectos de otro nombre")
+                        imported.add(str(row.get("name")))
+                    elif row.get("project") not in imported:
+                        # nunca se escribe en un proyecto que la copia no declara (ni en uno que ya existia)
+                        raise ValueError(f"La copia trae datos del proyecto '{row.get('project')}' sin declararlo")
                     unknown = set(row) - allowed[table]
                     if unknown or not row:
                         raise ValueError(f"Campos no validos en {table}: {sorted(unknown)}")

@@ -53,7 +53,8 @@ Con el servicio arrancado, desde la carpeta de un proyecto:
 | `secondbrain explain X` | Qué es y con qué se relaciona |
 | `secondbrain projects` | Lista los proyectos |
 | `secondbrain backup [archivo]` | Guarda todo el cerebro en un zip |
-| `secondbrain restore copia.zip` | Lo restaura en un cerebro vacío |
+| `secondbrain backup --proyecto X` | Guarda solo un proyecto (para llevarlo a otro PC) |
+| `secondbrain restore copia.zip` | Restaura una copia en un cerebro vacío, o la de un proyecto en uno que tenga otros distintos |
 | `secondbrain skill` | Instala `/secondbrain` en Claude Code |
 | `secondbrain hook install` | Hooks de git que sincronizan solos (`status`, `uninstall`) |
 | `secondbrain watch` | Vigila la carpeta y sincroniza al cambiar |
@@ -77,6 +78,13 @@ proyecto (`<datos>/inbox/<proyecto>/`). `secondbrain documents` los lista; las I
 - La conversión corre en un proceso aparte y sin red.
 - La copia de seguridad incluye los originales y el texto convertido (hasta 100 MB en total; si no caben, lo avisa) y los restaura en la carpeta de datos sin repetir la conversión.
 - `secondbrain documents --borrar doc:...` quita un documento (sus nodos, su original guardado y su texto) sin tocar tu archivo. La pestaña Documentos de la web los lista.
+
+## Copias automáticas (opcional)
+
+Desde el configurador (`start.bat setup`) puedes activar una copia de seguridad cada N horas (0 = desactivadas, el
+valor por defecto). Se guardan como `secondbrain-auto-<fecha>.zip` en `data/backups`, se conservan las 7 más recientes
+(`backup_keep` en `secondbrain.local.json`) y solo se borran las que llevan ese nombre: las manuales no se tocan nunca.
+Recuerda que una copia contiene tus notas y aportes.
 
 ## Web
 

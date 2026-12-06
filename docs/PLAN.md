@@ -239,6 +239,7 @@ Cada fase termina cuando se cumple su criterio. No se empieza la siguiente sin �
 - **Hecho cuando:** la batería de pruebas pasa en los dos almacenes y una copia hecha en un modo se restaura en el otro.
 
 ### Fase 7. Portable y extras
+- Estado (2026-12-06): hechas las **copias programadas** (opcionales, cada N horas, con rotación) y **exportar un solo proyecto** (`backup --proyecto`, restaurable en un almacén que ya tiene otros proyectos; una copia nunca escribe en proyectos que no declara). Pendientes: relaciones entre proyectos (cambia el esquema y `Store`; hay que diseñarlo junto con la fase 6), empaquetado portable e icono en la bandeja.
 - Empaquetado para Windows (el modelo de OCR queda aparte) e icono en la bandeja (Rust/Tauri) que arranca y vigila el servicio.
 - Copias programadas, exportar un solo proyecto, relaciones entre proyectos.
 - **Hecho cuando:** la carpeta se copia a otra ruta o PC y arranca con sus datos.

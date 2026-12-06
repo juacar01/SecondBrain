@@ -179,3 +179,23 @@ def read_note(project: dict[str, Any], note: str, offset: int = 0) -> dict[str, 
     end = offset + MAX_READ_CHARS
     return {"path": path.relative_to(vault.path).as_posix(), "content": text[offset:end],
             "next_offset": end if len(text) > end else None}
+
+
+def list_notes(project: dict[str, Any], limit: int = 500) -> dict[str, Any]:
+    """Rutas (relativas al vault) de las notas que se pueden leer. Sin carpetas ocultas."""
+    import os
+
+    vault = require_vault(project)
+    found: list[str] = []
+    for folder, dirs, files in os.walk(vault.path):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for name in sorted(files):
+            if not name.lower().endswith(".md"):
+                continue
+            relative = (Path(folder) / name).relative_to(vault.path).as_posix()
+            try:
+                writer.note_path(vault, relative)  # mismas reglas que al leer
+            except ValueError:
+                continue
+            found.append(relative)
+    return {"notes": found[:limit], "truncated": len(found) > limit}

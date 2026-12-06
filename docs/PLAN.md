@@ -200,9 +200,11 @@ Cada fase termina cuando se cumple su criterio. No se empieza la siguiente sin �
 - Exportar y restaurar el cerebro, con reasignación de rutas.
 - Comandos de terminal y skill `/secondbrain` para Claude Code (ver «Comandos»).
 - Carpetas de lectura limitadas a las raíces registradas de cada proyecto.
+- Verificación con proyectos de código abierto (2026-12-06): zod (TypeScript, 626 archivos: 7516 nodos, 12346 relaciones, 7 s) y nlohmann/json (C++, 1151 archivos: 12050 nodos, 22916 relaciones, 9 s). Un cambio real en `core/util.ts` conservó las 21 relaciones entrantes de `clone` (13 desde otros archivos). Limitaciones: en nlohmann/json, 79 archivos C++ (macros) tienen errores de sintaxis y se extraen solo en parte; los archivos que no son código (`mkdocs.yml`) cuentan como fallidos.
 - **Hecho cuando:** un proyecto Python y uno C++/TypeScript se indexan; cambiar un archivo actualiza solo ese archivo **sin perder las relaciones entrantes** ni lo aportado por las IA; una copia restaurada en otra carpeta contiene lo mismo; la búsqueda en español devuelve el fragmento esperado en un conjunto de preguntas de prueba; los comandos funcionan desde la carpeta de un proyecto y `/secondbrain query` responde en Claude Code; el vault creado se abre en Obsidian; añadir y mover una tarea deja de acuerdo nota, tabla y tablero.
 
 ### Fase 3. Web
+- Estado (2026-12-06): hecha la primera versión, pendiente de que el usuario la pruebe: proyectos (registrar y sincronizar), buscador, visor del grafo por vecindad (máximo 120 nodos), notas y backlog de solo lectura, estado de la sincronización y `secondbrain autostart` (opcional). Sin CDN. Queda: vista por comunidades y edición desde la web (no se pidió).
 - Proyectos, buscador, visor del grafo, notas, backlog y estado de trabajos.
 - Librería del grafo incluida en el proyecto, sin CDN.
 - Opción de arranque automático con la sesión de Windows.

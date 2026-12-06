@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecondBrain</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <h1>SecondBrain</h1>
+  <select id="project" aria-label="Proyecto"></select>
+  <button id="sync" type="button">Sincronizar</button>
+  <span id="state" role="status"></span>
+  <button id="add-toggle" type="button" class="secondary">Registrar proyecto</button>
+</header>
+<form id="add" hidden>
+  <label>Carpeta del proyecto (ruta completa)
+    <input id="add-path" type="text" required placeholder="C:\proyectos\mi-proyecto" autocomplete="off">
+  </label>
+  <label>Nombre (opcional)
+    <input id="add-name" type="text" autocomplete="off">
+  </label>
+  <label class="check"><input id="add-vault" type="checkbox"> Crear el vault de notas en .SecondBrain/</label>
+  <button type="submit">Registrar e indexar</button>
+</form>
+<div id="error" role="alert" hidden></div>
+<nav id="tabs">
+  <button data-tab="graph" class="on" type="button">Buscar y grafo</button>
+  <button data-tab="notes" type="button">Notas</button>
+  <button data-tab="backlog" type="button">Backlog</button>
+</nav>
+<main>
+  <section id="tab-graph">
+    <form id="search">
+      <input id="q" type="search" placeholder="Busca un nombre o haz una pregunta" autocomplete="off">
+      <label class="check"><input id="all" type="checkbox"> en todos los proyectos</label>
+      <button type="submit">Buscar</button>
+    </form>
+    <div class="cols">
+      <aside>
+        <h2 id="list-title">Más conectados</h2>
+        <ul id="results" class="list"></ul>
+      </aside>
+      <div class="stage">
+        <canvas id="canvas" width="800" height="520" aria-label="Grafo de la vecindad del elemento elegido"></canvas>
+        <p id="graph-note" class="muted"></p>
+        <div id="detail"></div>
+      </div>
+    </div>
+  </section>
+  <section id="tab-notes" hidden>
+    <div class="cols">
+      <aside><ul id="note-list" class="list"></ul></aside>
+      <article><h2 id="note-title"></h2><pre id="note-body"></pre></article>
+    </div>
+  </section>
+  <section id="tab-backlog" hidden>
+    <label>Estado
+      <select id="status">
+        <option value="">Abiertas</option>
+        <option>Backlog</option><option>Ready</option><option>In Progress</option>
+        <option>In Review / QA</option><option>Blocked</option><option>Done</option>
+      </select>
+    </label>
+    <table id="tasks"><thead><tr><th>Id</th><th>Tarea</th><th>Estado</th><th>Prioridad</th><th>Progreso</th></tr></thead><tbody></tbody></table>
+    <p id="tasks-note" class="muted"></p>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

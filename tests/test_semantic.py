@@ -8,6 +8,8 @@ from fastmcp import Client
 from secondbrain.mcp_server import build_mcp
 from secondbrain.models import NodeIn
 from secondbrain.semantic import WINDOW, SemanticIndex, chunks_for, fuse
+from secondbrain.store import SqliteStore
+from secondbrain.store.sqlite import EMBEDDING_MODEL
 
 TOPICS = (("sesion", "login", "acceso"), ("video", "grafica", "pantalla"), ("maquillaje", "sombra", "ojos"))
 
@@ -22,6 +24,9 @@ class FakeEmbedder:
         self.calls += len(texts)
         return [[float(sum(w in t.lower() for w in topic)) for topic in TOPICS] + [0.01] + [0.0] * 380
                 for t in texts]
+
+    def embed_query(self, text):
+        return self.embed([text])[0]
 
 
 class Broken:
@@ -78,7 +83,7 @@ def test_sin_modelo_se_busca_por_palabras(store):
 
 def test_troceado():
     base = {"id": "md:a.md#Larga", "kind": "section", "name": "Larga", "signature": "", "file_path": "a.md",
-            "source_type": "document", "doc": "palabra " * 200}
+            "source_type": "document", "doc": "palabra " * 800}
     pieces = chunks_for(base)
     assert len(pieces) > 3 and all(len(p) <= WINDOW + 1 and p.startswith("Larga") for p in pieces)
     assert len(chunks_for(base | {"id": "md:a.md"})) == 1
@@ -91,6 +96,37 @@ def test_troceado():
 def test_fusion_prefiere_lo_que_sale_en_ambas():
     a, b, c = ({"project": "p", "id": i} for i in "abc")
     assert [r["id"] for r in fuse([a, b], [c, b], 3)][0] == "b"
+
+
+def test_un_archivo_no_acapara_los_primeros_puestos():
+    a1, a2, a3, b = ({"project": "p", "id": i, "file_path": f} for i, f in
+                     (("a1", "a.md"), ("a2", "a.md"), ("a3", "a.md"), ("b", "b.md")))
+    assert [r["id"] for r in fuse([a1, a2, a3, b], [], 4)] == ["a1", "b", "a2", "a3"]
+
+
+def test_al_cambiar_de_modelo_se_recalculan_los_vectores(tmp_path):
+    path = tmp_path / "brain.db"
+    store = SqliteStore(path)
+    store.create_project("demo")
+    store.upsert_nodes("demo", [NodeIn(id="a", name="sesion")], "ai")
+    index = SemanticIndex(store, FakeEmbedder())
+    index.schedule("demo")
+    assert index.wait() and store.chunk_progress("demo") == (1, 1)
+    index.close()
+    with store._db:
+        store._db.execute("UPDATE meta SET value = 'otro' WHERE key = 'embedding_model'")
+    store.close()
+    store = SqliteStore(path)
+    assert store.chunk_progress("demo") == (0, 0) and store.get_meta("embedding_model") == EMBEDDING_MODEL
+    assert store.search("sesion")
+    store.close()
+
+
+def test_la_busqueda_ignora_palabras_vacias_y_terminaciones(store):
+    store.create_project("demo")
+    store.upsert_nodes("demo", [NodeIn(id="a", name="Guardado de sesiones")], "ai")
+    assert store.search("como se guarda la sesion")[0]["id"] == "a"
+    assert store.search("de la")  # si solo hay palabras vacias, se buscan igualmente
 
 
 def test_por_mcp_en_memoria(index, tmp_path):

@@ -30,6 +30,10 @@ class Syncer:
         self._lock = threading.Lock()
         self._running: dict[str, bool] = {}  # proyecto -> hay que repetir
 
+    def running(self, project: str) -> bool:
+        with self._lock:
+            return project in self._running
+
     def request(self, project: str) -> None:
         with self._lock:
             if project in self._running:

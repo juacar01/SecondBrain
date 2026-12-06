@@ -16,9 +16,24 @@ from secondbrain.models import EdgeIn, NodeIn
 from secondbrain.store.base import EXPORT_FORMAT, Store
 
 SCHEMA_VERSION = "1"
-EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
 EMBEDDING_DIM = 384
 PROJECT_NAME_RE = re.compile(r"^\w[\w .-]{0,63}$")
+# Palabras que no ayudan a encontrar nada en una pregunta en español.
+STOPWORDS = frozenset(
+    "a al algo como cómo con cual cuál cuando cuándo de del dentro donde dónde el ella en entre es eso esa ese esta "
+    "está este esto hace hacer hay la las le les lo los más mas me mi mis no nos o para pero poder por porque "
+    "pasa qué que quien quién se ser si sin sobre son su sus también te un una uno unos y ya yo".split())
+ENDINGS = ("aciones", "ación", "amiento", "imiento", "ando", "iendo", "arse", "irse", "es", "ar", "er", "ir",
+           "as", "os", "s", "a", "o")
+
+
+def _stem(word: str) -> str:
+    """Recorta la terminacion; con la busqueda por prefijo une "guardar", "guardado" y "guarda"."""
+    for ending in ENDINGS:
+        if word.endswith(ending) and len(word) - len(ending) >= 4:
+            return word[: -len(ending)]
+    return word
 
 NODE_FIELDS = ("id", "kind", "name", "qualname", "source_type", "file_path",
                "start_line", "end_line", "signature", "doc")
@@ -117,6 +132,13 @@ class SqliteStore(Store):
                                ("embedding_dim", str(EMBEDDING_DIM))):
                 self._db.execute("INSERT OR IGNORE INTO meta VALUES (?, ?)", (key, value))
         stored = dict(self._db.execute("SELECT key, value FROM meta").fetchall())
+        if stored["embedding_model"] != EMBEDDING_MODEL and stored["embedding_dim"] == str(EMBEDDING_DIM):
+            # los vectores de otro modelo no se pueden comparar: se borran y se recalculan solos
+            with self._db:
+                self._db.execute("DELETE FROM chunk_vectors")
+                self._db.execute("DELETE FROM chunks")
+                self._db.execute("UPDATE meta SET value = ? WHERE key = 'embedding_model'", (EMBEDDING_MODEL,))
+            stored["embedding_model"] = EMBEDDING_MODEL
         expected = (SCHEMA_VERSION, EMBEDDING_MODEL, str(EMBEDDING_DIM))
         if (stored["schema_version"], stored["embedding_model"], stored["embedding_dim"]) != expected:
             self._db.close()
@@ -440,17 +462,16 @@ class SqliteStore(Store):
         return rows[0] if rows else None
 
     def search(self, query: str, project: str | None = None, limit: int = 8) -> list[dict[str, Any]]:
-        """Busqueda por palabras (FTS5). Primero todas las palabras; si no hay nada, cualquiera."""
-        tokens = re.findall(r"\w+", query)
+        """Busqueda por palabras (FTS5): cualquiera de las que aportan algo; el nombre pesa mas."""
+        tokens = [t.lower() for t in re.findall(r"\w+", query)]
         if not tokens:
             return []
-        terms = [f'"{t}"*' for t in tokens]
+        terms = [f'"{_stem(t)}"*' for t in [t for t in tokens if t not in STOPWORDS] or tokens]
         sql = ("SELECT n.project, n.id, n.kind, n.name, n.qualname, n.file_path, n.start_line,"
                " substr(n.doc, 1, 300) AS doc FROM nodes_fts JOIN nodes n ON n.pk = nodes_fts.rowid"
-               " WHERE nodes_fts MATCH ? AND (? IS NULL OR n.project = ?) ORDER BY bm25(nodes_fts) LIMIT ?")
-        limit = max(1, min(limit, 50))
-        return (self._rows(sql, (" ".join(terms), project, project, limit))
-                or self._rows(sql, (" OR ".join(terms), project, project, limit)))
+               " WHERE nodes_fts MATCH ? AND (? IS NULL OR n.project = ?)"
+               " ORDER BY bm25(nodes_fts, 4, 1, 2, 1) LIMIT ?")
+        return self._rows(sql, (" OR ".join(terms), project, project, max(1, min(limit, 100))))
 
     def find_symbols(self, query: str, project: str | None = None, limit: int = 15) -> list[dict[str, Any]]:
         like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"

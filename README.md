@@ -7,7 +7,7 @@ En desarrollo. Disponible: núcleo y servidor MCP (fase 1) extracción de códig
 ## Arrancar
 
 En Windows, doble clic en `start.bat`. La primera vez abre el configurador (carpeta de datos y puerto).
-En otros sistemas: `uv run --python 3.12 secondbrain`.
+En otros sistemas: `uv run --python 3.12 secondbrain start`.
 
 El servicio solo escucha en `127.0.0.1`.
 
@@ -60,6 +60,20 @@ Con el servicio arrancado, desde la carpeta de un proyecto:
 
 Admiten `--project nombre` y `--json`. No gastan tokens.
 
+## Web
+
+Con el servicio arrancado, abre `http://127.0.0.1:<puerto>/` (el puerto que elegiste; `localhost` también vale).
+Sin terminal puedes registrar la carpeta de un proyecto, sincronizarlo y ver el estado del trabajo, buscar,
+explorar el grafo por vecindad (nunca se carga entero: como mucho unos 120 elementos alrededor del elegido),
+leer las notas y ver el backlog. Notas y backlog son de solo lectura en la web.
+
+- No usa CDN ni descarga nada: los archivos van dentro del paquete.
+- Todo el texto de proyectos y notas se pinta como texto, y la política de seguridad de la página solo permite
+  cargar recursos del propio servicio.
+
+Para que arranque con tu sesión de Windows (opcional, no se hace solo): `secondbrain autostart install`
+(`status` y `uninstall` también). Crea `SecondBrain.vbs` en la carpeta Inicio y lo lanza sin ventana.
+
 Si otro programa usa el puerto 8765, SecondBrain lo avisa: cámbialo con `start.bat setup`.
 
 En Windows, para usarlos desde cualquier carpeta añade al `PATH` la carpeta `bin` del repositorio
@@ -78,6 +92,12 @@ que ya tengas y nunca hace fallar a git; si el servicio está parado, no hace na
 Para ver los cambios sin esperar a un commit, `secondbrain watch` vigila la carpeta mientras la terminal siga
 abierta y sincroniza tras 3 segundos sin cambios (ignora lo que git ignora, salvo las notas).
 
+## Excluir carpetas
+
+Como en graphify, se respeta `.gitignore` y, para excluir solo del grafo, un archivo `.graphifyignore` en la raíz del
+proyecto con la misma sintaxis (por ejemplo `terceros/`). Ya se omiten dependencias, compilados, worktrees y archivos
+con nombre sensible. El vault se indexa siempre.
+
 ## Cambiar de PC
 
 1. En el PC viejo: `secondbrain backup` (se guarda en `data/backups`).
@@ -91,7 +111,7 @@ ni añade notas a un vault que ya exista, y solo funciona sobre un cerebro vací
 ## Búsqueda
 
 `search` combina palabras y significado, así que admite preguntas en español. Usa un modelo local
-(`paraphrase-multilingual-MiniLM-L12-v2`, Apache-2.0) que se descarga la primera vez (unos 240 MB) y después
+(`intfloat/multilingual-e5-small`, MIT) que se descarga la primera vez (unos 490 MB) y después
 funciona sin red. Los vectores se calculan en segundo plano; mientras tanto se busca por palabras.
 En inglés sobre textos en español acierta bastante peor. Se desactiva con `"semantic_search": false`
 en `secondbrain.local.json`.

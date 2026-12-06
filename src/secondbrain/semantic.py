@@ -12,17 +12,22 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from secondbrain.store import Store
-from secondbrain.store.sqlite import EMBEDDING_MODEL
+from secondbrain.store.sqlite import EMBEDDING_DIM, EMBEDDING_MODEL
 
-# El modelo solo lee 128 tokens (unos 450 caracteres): lo demas se ignoraria.
-WINDOW, OVERLAP, MAX_WINDOWS = 400, 60, 12
+# El modelo lee hasta 512 tokens: lo demas se ignoraria.
+WINDOW, OVERLAP, MAX_WINDOWS = 1600, 150, 12
 BATCH = 32
+# Candidatos de cada lista y peso de cada una al unirlas (elegidos con preguntas de prueba).
+CANDIDATES = 100
+WORDS_WEIGHT, MEANING_WEIGHT = 1.0, 2.0
 CODE_KINDS = ("function", "method", "symbol", "class", "file", "struct", "enum", "trait", "interface")
 log = logging.getLogger("secondbrain")
 
 
 class Embedder(Protocol):
     def embed(self, texts: list[str]) -> list[list[float]]: ...
+
+    def embed_query(self, text: str) -> list[float]: ...
 
 
 class FastEmbedder:
@@ -38,16 +43,34 @@ class FastEmbedder:
             if self._model is None:
                 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
                 from fastembed import TextEmbedding
+                from fastembed.common.model_description import ModelSource, PoolingType
+                from loguru import logger
 
+                try:  # fastembed no lo trae de serie
+                    TextEmbedding.add_custom_model(
+                        model=EMBEDDING_MODEL, pooling=PoolingType.MEAN, normalization=True, dim=EMBEDDING_DIM,
+                        sources=ModelSource(hf=EMBEDDING_MODEL), model_file="onnx/model.onnx")
+                except ValueError:
+                    pass  # ya registrado en este proceso
                 options = {"cache_dir": str(self.cache_dir), "threads": max(1, (os.cpu_count() or 2) // 2)}
                 try:
-                    self._model = TextEmbedding(EMBEDDING_MODEL, local_files_only=True, **options)
+                    logger.disable("fastembed")  # si aun no esta descargado no es un error
+                    try:
+                        self._model = TextEmbedding(EMBEDDING_MODEL, local_files_only=True, **options)
+                    finally:
+                        logger.enable("fastembed")
                 except Exception:
-                    log.warning("Descargando el modelo de busqueda (unos 240 MB, solo la primera vez)...")
+                    log.warning("Descargando el modelo de busqueda (unos 490 MB, solo la primera vez)...")
                     self._model = TextEmbedding(EMBEDDING_MODEL, **options)
             return self._model
 
     def embed(self, texts: list[str]) -> list[list[float]]:
+        return self._vectors([f"passage: {text}" for text in texts])
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._vectors([f"query: {text}"])[0]
+
+    def _vectors(self, texts: list[str]) -> list[list[float]]:
         return [vector.tolist() for vector in self._load().embed(texts, batch_size=BATCH)]
 
 
@@ -146,25 +169,41 @@ class SemanticIndex:
     def search(self, query: str, project: str | None = None, limit: int = 8) -> list[dict[str, Any]]:
         """Une los resultados por palabras y por significado (fusion por posicion, sin umbrales)."""
         limit = max(1, min(limit, 50))
-        by_words = self.store.search(query, project, 30)
+        by_words = self.store.search(query, project, CANDIDATES)
         by_meaning: list[dict[str, Any]] = []
         if self.ready and query.strip():
             try:
-                by_meaning = self.store.vector_search(self.embedder.embed([query])[0], project, 30)
+                by_meaning = self.store.vector_search(self.embedder.embed_query(query), project, CANDIDATES)
             except Exception as exc:
                 log.warning("Fallo la busqueda por significado: %s", exc)
         return fuse(by_words, by_meaning, limit)
 
 
 def fuse(by_words: Iterable[dict[str, Any]], by_meaning: Iterable[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """Primero el mejor resultado de cada archivo, en el orden de los archivos; despues el resto.
+
+    Un archivo puntua con sus dos mejores resultados de cada lista, para que uno con muchos trozos no acapare.
+    """
     found: dict[tuple[str, str], dict[str, Any]] = {}
     scores: dict[tuple[str, str], float] = {}
-    for label, results in (("palabras", by_words), ("significado", by_meaning)):
+    files: dict[tuple[str, str], float] = {}
+    members: dict[tuple[str, str], dict[tuple[str, str], None]] = {}
+    for label, weight, results in (("palabras", WORDS_WEIGHT, by_words), ("significado", MEANING_WEIGHT, by_meaning)):
+        used: dict[tuple[str, str], int] = {}
         for rank, result in enumerate(results):
             key = (result["project"], result["id"])
-            scores[key] = scores.get(key, 0) + 1 / (60 + rank)
-            if key in found:
-                found[key]["match"] = "ambas"
-            else:
+            group = (result["project"], result.get("file_path") or result["id"])
+            points = weight / (60 + rank)
+            scores[key] = scores.get(key, 0) + points
+            members.setdefault(group, {})[key] = None
+            files.setdefault(group, 0)
+            if used.get(group, 0) < 2:
+                files[group] += points / (1 + used.get(group, 0))
+                used[group] = used.get(group, 0) + 1
+            if key not in found:
                 found[key] = result | {"match": label}
-    return [found[key] for key in sorted(scores, key=lambda k: -scores[k])[:limit]]
+            elif found[key]["match"] != label:
+                found[key]["match"] = "ambas"
+    first = [max(members[group], key=scores.__getitem__) for group in sorted(files, key=lambda g: -files[g])]
+    rest = sorted(set(scores) - set(first), key=lambda k: (-scores[k], k))
+    return [found[key] for key in (first + rest)[:limit]]

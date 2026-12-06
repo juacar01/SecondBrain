@@ -69,7 +69,11 @@ proyecto (`<datos>/inbox/<proyecto>/`). `secondbrain documents` los lista; las I
 - Solo se admiten archivos de la carpeta del proyecto o de su inbox, y nunca los que parezcan claves.
 - El original y el Markdown convertido se guardan en `<datos>/documents/`, no en tu proyecto. Cada sección o página
   es un nodo que enlaza con el documento. Ingerir el mismo archivo otra vez no duplica nada.
-- Los PDF se leen página a página. Si una página no tiene texto (una imagen escaneada) se avisa: haría falta OCR.
+- Los PDF se leen página a página. Si una página no tiene texto (una imagen escaneada) se avisa.
+- Con `--ocr` (`secondbrain ingest --ocr archivo.pdf`, o `ocr=True` en `ingest_file`) esas páginas, y las imágenes
+  (`png`, `jpg`, `tif`, `bmp`, `webp`), se leen con OCR en CPU (RapidOCR): unos 3 s por página, sin GPU y sin
+  descargar nada. Es un respaldo: **no reconoce tildes ni la eñe** y las cifras pueden fallar. El texto queda marcado
+  como OCR y el original se conserva. Si ya habías ingerido el archivo sin `--ocr`, se vuelve a convertir.
 - La conversión corre en un proceso aparte y sin red.
 - La copia de seguridad conserva el texto convertido, pero **todavía no los originales**.
 

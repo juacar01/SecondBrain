@@ -27,3 +27,15 @@ Usar siempre `eval_mode=True, save_results=False` y no evaluar nunca la salida d
 
 Pico de VRAM reservada: 4,89 GiB. Conclusión: los errores no se anuncian; conservar siempre el original y marcar el texto como OCR.
 Las transcripciones de referencia pueden contener errores y la métrica de palabras es aproximada.
+
+## Respaldo en CPU: RapidOCR (2026-12-06)
+
+`rapidocr-onnxruntime` 1.4.4, 4 hilos, sin GPU ni descargas (modelos dentro del paquete). Script: `rapidocr_cpu.py`.
+
+| Página sintética | Segundos | Confianza | Error de caracteres | DeepSeek 4 bits |
+|---|---|---|---|---|
+| limpia | 3,1 | 0,99 | 5,9 % | |
+| escaneada | 2,2 | 0,97 | 19,8 % | 0,29 % |
+
+Las cifras salen bien (1.284, 37,5 %, 48.907,15 €), pero **no reconoce tildes ni la eñe** (el modelo es chino+inglés) y a veces junta palabras. Sirve para encontrar documentos escaneados y leer cifras; no para citar texto. Un modelo latino de RapidOCR corregiría las tildes, pero hay que descargarlo aparte y no se ha hecho. Florence-2 no se evaluó (necesita torch y una descarga grande).
+

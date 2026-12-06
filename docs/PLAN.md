@@ -220,6 +220,7 @@ Cada fase termina cuando se cumple su criterio. No se empieza la siguiente sin �
 - **Hecho cuando:** un Word, un Excel y un PDF digital quedan buscables con enlace al original.
 
 ### Fase 5. Conversor: OCR
+- Estado (2026-12-06): hecho **solo el respaldo en CPU** (RapidOCR, opcional con `--ocr`, páginas sin texto de PDF e imágenes, texto marcado como OCR; medición en `experiments/ocr/README.md`). Sin empezar: DeepSeek-OCR-2 en proceso aparte (descarga de ~12 GB y GPU; el PC se bloqueó una vez con modelos), detección automática con botón en la web, etiquetas de posición y tablas, modelo latino para tildes, comparación con Florence-2.
 - Proceso aparte con DeepSeek-OCR-2 en 4 bits. Carga cuando hace falta y libera la tarjeta al quedar inactivo.
 - PDF a imágenes por página (evaluar `pypdfium2`; revisar la licencia de PyMuPDF antes de usarlo, porque creo que es AGPL).
 - Detección de páginas sin texto y botón "convertir con OCR".

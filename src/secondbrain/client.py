@@ -259,11 +259,11 @@ def run(config: Config, command: str, args: Any) -> str:
     body: dict[str, Any] = {"cwd": os.getcwd()}
     if getattr(args, "project", ""):
         body["project"] = args.project
-    for key in ("query", "source", "target", "name", "limit", "all", "vault", "file"):
+    for key in ("query", "source", "target", "name", "limit", "all", "vault", "file", "ocr"):
         if (value := getattr(args, key, None)) not in (None, ""):
             body[key] = value
     # la primera sincronizacion de un proyecto grande puede tardar
-    timeout = 1800 if command in ("sync", "init", "ingest") else 120
+    timeout = 3600 if command == "ingest" else 1800 if command in ("sync", "init") else 120
     if getattr(args, "background", False):
         body["background"], timeout = True, 3  # lo usan los hooks: no pueden hacer esperar a git
     result = call(config, command, body, timeout=timeout)

@@ -123,9 +123,9 @@ def register(mcp: FastMCP, store: Store, data_dir: Path, semantic: SemanticIndex
             file = Path(body["file"])
             if not file.is_absolute():
                 file = Path(body.get("cwd", ".")) / file
-            result: dict[str, Any] = documents.ingest(store, data_dir, name, str(file))
+            result: dict[str, Any] = documents.ingest(store, data_dir, name, str(file), bool(body.get("ocr")))
         else:
-            result = documents.ingest_inbox(store, data_dir, name)
+            result = documents.ingest_inbox(store, data_dir, name, bool(body.get("ocr")))
         if semantic:
             semantic.schedule(name)
         return result

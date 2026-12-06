@@ -72,7 +72,7 @@ def test_pdf_por_paginas_y_aviso_de_pagina_sin_texto(tmp_path):
     result = converter.convert_file(tmp_path / "x.pdf")
     assert result["pages"] == 3 and result["empty_pages"] == [2]
     assert "## Página 1" in result["markdown"] and "Tercera pagina tres" in result["markdown"]
-    assert any("OCR" in w for w in result["warnings"])
+    assert any("ocr" in w.lower() for w in result["warnings"])
 
 
 def test_rechaza_tipos_no_admitidos(tmp_path):
@@ -122,7 +122,7 @@ def test_pdf_ingerido_enlaza_cada_trozo_con_su_pagina(setup):
     store, data, root = setup
     make_pdf(root / "informe.pdf", ["Resumen ejecutivo", None, "Conclusiones finales"])
     result = documents.ingest(store, data, "demo", str(root / "informe.pdf"))
-    assert result["pages"] == 3 and any("OCR" in w for w in result["warnings"])
+    assert result["pages"] == 3 and any("ocr" in w.lower() for w in result["warnings"])
     hit = store.search("Conclusiones", "demo")[0]
     assert hit["name"] == "Página 3" and hit["file_path"] == "informe.pdf"
 
@@ -191,3 +191,85 @@ def test_por_el_servicio_real(tmp_path):
         assert status == 400
     finally:
         service.stop()
+
+
+# ---- OCR en CPU ---------------------------------------------------------------------------------------
+
+def make_scan(path, lines=("Factura numero 4821", "Total 1250 euros")):
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("RGB", (1000, 400), "white")
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(size=56)
+    for number, line in enumerate(lines):
+        draw.text((40, 60 + number * 120), line, fill="black", font=font)
+    image.save(path)
+    return path
+
+
+def make_scanned_pdf(path, scan):
+    """Pagina 1 con texto y pagina 2 que es solo una imagen JPEG (como un escaneo)."""
+    import io
+
+    from PIL import Image
+
+    jpeg = io.BytesIO()
+    Image.open(scan).convert("RGB").save(jpeg, "JPEG", quality=95)
+    data = jpeg.getvalue()
+    objects: list[bytes] = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 8 0 R >> >> >>",
+        b"<< /Length 44 >>\nstream\nBT /F1 14 Tf 72 700 Td (Pagina con texto) Tj ET\nendstream",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R "
+        b"/Resources << /XObject << /Im0 7 0 R >> >> >>",
+        b"<< /Length 36 >>\nstream\nq 540 0 0 216 36 400 cm /Im0 Do Q\nendstream",
+        b"<< /Type /XObject /Subtype /Image /Width 1000 /Height 400 /ColorSpace /DeviceRGB /BitsPerComponent 8 "
+        b"/Filter /DCTDecode /Length " + str(len(data)).encode() + b" >>\nstream\n" + data + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out, offsets = bytearray(b"%PDF-1.4\n"), []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    out += "".join(f"{o:010d} 00000 n \n" for o in offsets).encode()
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    path.write_bytes(bytes(out))
+
+
+def test_pdf_escaneado_sin_ocr_avisa_y_con_ocr_se_lee(tmp_path):
+    make_scanned_pdf(tmp_path / "e.pdf", make_scan(tmp_path / "scan.png"))
+    plain = converter.convert_file(tmp_path / "e.pdf")
+    assert plain["empty_pages"] == [2] and "--ocr" in " ".join(plain["warnings"])
+    result = converter.convert_file(tmp_path / "e.pdf", ocr=True)
+    text = result["markdown"].lower()
+    assert result["ocr_pages"] == [2] and "pagina con texto" in text  # la pagina con texto no se toca
+    assert "4821" in text and "1250" in text and "reconocido por ocr" in text
+    assert any("tildes" in w for w in result["warnings"])
+
+
+def test_imagen_solo_con_ocr(tmp_path):
+    scan = make_scan(tmp_path / "factura.png")
+    with pytest.raises(ValueError, match="OCR"):
+        converter.convert_file(scan)
+    text = converter.convert_file(scan, ocr=True)["markdown"]
+    assert "4821" in text and "1250" in text
+
+
+def test_ingesta_con_ocr_marca_el_texto_y_reconvierte(setup):
+    store, data, root = setup
+    make_scanned_pdf(root / "e.pdf", make_scan(root / "scan.png"))
+    first = documents.ingest(store, data, "demo", str(root / "e.pdf"))
+    assert first["ocr_pages"] == [] and not store.search("4821", "demo")
+    again = documents.ingest(store, data, "demo", str(root / "e.pdf"), ocr=True)
+    assert again["state"] == "reconvertido con OCR" and again["ocr_pages"] == [2]
+    hit = store.search("4821", "demo")[0]
+    assert hit["name"] == "Página 2" and "OCR" in hit["doc"]
+    assert documents.ingest(store, data, "demo", str(root / "e.pdf"), ocr=True)["state"] == "ya ingerido"
+    assert len(documents.list_documents(data, "demo")) == 1
+    with pytest.raises(ValueError, match="OCR"):
+        documents.ingest(store, data, "demo", str(root / "scan.png"))
+    assert documents.ingest(store, data, "demo", str(root / "scan.png"), ocr=True)["sections"] >= 1

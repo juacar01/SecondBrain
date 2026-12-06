@@ -131,16 +131,18 @@ def build_mcp(store: Store, data_dir: Path, semantic: SemanticIndex | None = Non
         return backlog.list_tasks(notes.require_vault(store.get_project(project)), status)
 
     @mcp.tool
-    async def ingest_file(project: str, path: str = "") -> dict[str, Any]:
+    async def ingest_file(project: str, path: str = "", ocr: bool = False) -> dict[str, Any]:
         """Convierte un documento (docx, xlsx, pdf, html, csv, txt, md) a texto buscable.
 
         path: ruta absoluta de un archivo de la carpeta del proyecto o de su inbox. Sin path, ingiere el inbox.
-        Se conserva el original; los PDF sin texto (imagenes) se avisan. Es lento con archivos grandes.
+        Se conserva el original. Los PDF sin texto (escaneados) se avisan; con ocr=True se leen en CPU (unos
+        segundos por pagina; sin tildes ni enie y con cifras que pueden fallar, y el texto queda marcado como OCR).
+        Las imagenes (png, jpg...) solo se admiten con ocr=True. Es lento con archivos grandes.
         """
         def run() -> dict[str, Any]:
             if path:
-                return documents.ingest(store, data_dir, project, path)
-            return documents.ingest_inbox(store, data_dir, project)
+                return documents.ingest(store, data_dir, project, path, ocr)
+            return documents.ingest_inbox(store, data_dir, project, ocr)
         result = await anyio.to_thread.run_sync(run)
         _reindex(project)
         return result

@@ -21,6 +21,12 @@ dependencies = [
 [project.scripts]
 secondbrain = "secondbrain.cli:main"
 
+[project.optional-dependencies]
+docker = [
+    "neo4j==5.28.2",
+    "qdrant-client==1.12.1",
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -33,3 +39,4 @@ dev = ["pytest>=8.3"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["docker: necesita un par Neo4j + Qdrant de pruebas (SECONDBRAIN_TEST_DOCKER)"]

@@ -106,6 +106,9 @@ def build_parser() -> argparse.ArgumentParser:
     auto = add("autostart", "arranca SecondBrain con la sesion de Windows (opcional)", output=False)
     auto.add_argument("action", choices=["install", "uninstall", "status"])
     auto.add_argument("--carpeta", default="", help="carpeta de destino (por defecto, Inicio de Windows)")
+    dock = add("docker", "contenedores Neo4j y Qdrant del modo Docker (opcional)", output=False)
+    dock.add_argument("action", choices=["up", "down", "stop", "status"])
+    dock.add_argument("--borrar-datos", action="store_true", help="con down: borra tambien los volumenes (los datos)")
     add("projects", "lista los proyectos")
     make = add("backup", "guarda todo el cerebro en un zip")
     make.add_argument("file", nargs="?", default="", help="destino (por defecto, data/backups)")
@@ -178,6 +181,29 @@ def main(argv: list[str] | None = None) -> None:
             else:
                 print("Instalado" if autostart.status(folder) else "No instalado")
         except (ValueError, OSError) as exc:
+            raise SystemExit(str(exc)) from exc
+        return
+    if args.command == "docker":
+        from secondbrain.store import docker_env
+
+        config = load_config() or setup()
+        try:
+            if args.action == "up":
+                result = docker_env.up(config.data_dir)
+                print("Contenedores listos." if not result["created"] else f"Creados: {', '.join(result['created'])}")
+                print(f"Neo4j (bolt) {result['bolt']} - Qdrant {result['qdrant']}")
+                print(f"Credenciales: {result['credentials']}")
+            elif args.action == "down":
+                result = docker_env.down(config.data_dir, delete_data=args.borrar_datos)
+                print(f"Quitados: {', '.join(result['removed']) or 'ninguno'}")
+                print(f"Volumenes borrados: {', '.join(result['volumes_deleted'])}" if args.borrar_datos
+                      else "Los datos (volumenes) se conservan; para borrarlos: down --borrar-datos")
+            elif args.action == "stop":
+                print(f"Parados: {', '.join(docker_env.stop()) or 'ninguno'}")
+            else:
+                for key, value in docker_env.status(config.data_dir).items():
+                    print(f"{key}: {value}")
+        except docker_env.DockerError as exc:
             raise SystemExit(str(exc)) from exc
         return
     config = load_config() or setup()

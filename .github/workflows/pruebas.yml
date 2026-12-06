@@ -24,3 +24,33 @@ jobs:
           python-version: "3.12"
       - run: uv sync --locked
       - run: uv run pytest -q
+
+  docker:
+    # Las pruebas del contrato Store y las del modo Docker, contra Neo4j y Qdrant de verdad (claves solo de CI).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      neo4j:
+        image: neo4j:5.26.0-community
+        env:
+          NEO4J_AUTH: neo4j/clave-solo-de-ci-1234
+        ports: ["27687:7687"]
+        options: >-
+          --health-cmd "cypher-shell -u neo4j -p clave-solo-de-ci-1234 'RETURN 1'"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+      qdrant:
+        image: qdrant/qdrant:v1.12.4
+        env:
+          QDRANT__SERVICE__API_KEY: clave-qdrant-solo-de-ci
+        ports: ["26333:6333"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked --extra docker
+      - name: Credenciales del par de pruebas
+        run: |
+          echo '{"stack":"ci","bolt_port":27687,"qdrant_port":26333,"neo4j_password":"clave-solo-de-ci-1234","qdrant_key":"clave-qdrant-solo-de-ci"}' > "$RUNNER_TEMP/docker-test.json"
+          echo "SECONDBRAIN_TEST_DOCKER=$RUNNER_TEMP/docker-test.json" >> "$GITHUB_ENV"
+      - run: uv run pytest -q tests/test_store.py tests/test_docker_store.py

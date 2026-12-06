@@ -162,3 +162,19 @@ def list_documents(data_dir: Path, project: str) -> list[dict[str, Any]]:
                       | {"ocr_pages": meta.get("ocr_pages", [])}
                       | {"id": f"doc:{meta['sha256'][:16]}"})
     return result
+
+
+def delete(store: Store, data_dir: Path, project: str, document: str) -> dict[str, Any]:
+    """Quita un documento: sus nodos y su carpeta (original y texto). No toca el archivo de origen."""
+    match = re.fullmatch(r"(?:doc:)?([0-9a-f]{16})", document.strip())
+    if not match:
+        raise ValueError("Indica el id del documento (doc:xxxxxxxxxxxxxxxx), como lo da 'documents'")
+    digest = match.group(1)
+    folder = documents_dir(data_dir, project) / digest
+    store.get_project(project)
+    if not (folder / "meta.json").is_file():
+        raise ValueError(f"No existe el documento doc:{digest} en '{project}'")
+    name = json.loads((folder / "meta.json").read_text(encoding="utf-8"))["name"]
+    stats = store.replace_extraction(project, ORIGIN_PREFIX + digest, [], [], [])
+    shutil.rmtree(folder)
+    return {"project": project, "document": f"doc:{digest}", "name": name, "removed_nodes": stats["removed"]}

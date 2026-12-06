@@ -154,6 +154,14 @@ def build_mcp(store: Store, data_dir: Path, semantic: SemanticIndex | None = Non
         return documents.list_documents(data_dir, project)
 
     @mcp.tool
+    def delete_document(project: str, document: str) -> dict[str, Any]:
+        """Quita un documento ingerido (sus nodos, su original guardado y su texto). Pide confirmacion al usuario antes.
+
+        document es el id que da list_documents (doc:...). No toca el archivo original del usuario.
+        """
+        return documents.delete(store, data_dir, project, document)
+
+    @mcp.tool
     def delete_project(name: str, force: bool = False) -> dict[str, Any]:
         """Quita un proyecto de SecondBrain sin tocar sus archivos. Pide confirmacion al usuario antes."""
         return store.delete_project(name, force or contributions.saved_in_file(store, name))

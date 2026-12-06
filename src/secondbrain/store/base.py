@@ -121,4 +121,4 @@ class Store(ABC):
 
     @abstractmethod
     def import_records(self, records: Iterable[dict[str, Any]]) -> None:
-        """Carga registros en un almacen vacio."""
+        """Carga registros. Falla si alguno de sus proyectos ya existe; nunca escribe en un proyecto no declarado."""

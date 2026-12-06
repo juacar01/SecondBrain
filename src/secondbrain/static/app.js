@@ -303,7 +303,51 @@ async function loadBacklog() {
   } catch (error) { body.replaceChildren(); $("tasks-note").textContent = error.message; }
 }
 
+const JOB_STATES = { queued: "En cola", running: "Procesando…", done: "Listo", error: "Error" };
+let jobTimer = null;
+
+async function loadJobs() {
+  const jobs = await api("jobs", { project: state.project });
+  const table = $("jobs");
+  table.hidden = jobs.length === 0;
+  table.tBodies[0].replaceChildren(...jobs.slice().reverse().map((j) => h("tr", {},
+    h("td", { text: j.name }), h("td", { text: JOB_STATES[j.state] || j.state }),
+    h("td", { text: j.state === "error" ? j.error : j.warnings.join(" · ") || (j.sections == null ? "" : j.sections + " secciones") }))));
+  const active = jobs.some((j) => j.state === "queued" || j.state === "running");
+  if (active && !jobTimer) jobTimer = setInterval(() => guarded(refreshDocs), 2000);
+  if (!active && jobTimer) { clearInterval(jobTimer); jobTimer = null; }
+  return active;
+}
+
+async function refreshDocs() {
+  const wasActive = jobTimer !== null;
+  const active = await loadJobs();
+  if (wasActive && !active) { await loadDocuments(); await loadProjects(state.project); } // terminó: lista y contadores
+}
+
+function readBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",", 2)[1] || "");
+    reader.onerror = () => reject(new Error("No se pudo leer el archivo"));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function doUpload(event) {
+  event.preventDefault();
+  const file = $("file").files[0];
+  if (!file || !state.project) return;
+  await guarded(async () => {
+    if (file.size > 50 * 1000 * 1000) throw new Error("El archivo supera 50 MB");
+    await api("upload", { project: state.project, name: file.name, data: await readBase64(file), ocr: $("ocr").checked });
+    $("upload").reset();
+    await loadJobs();
+  });
+}
+
 async function loadDocuments() {
+  await loadJobs().catch(() => {});
   const body = $("docs").tBodies[0];
   $("docs-note").textContent = "";
   try {
@@ -311,7 +355,7 @@ async function loadDocuments() {
     body.replaceChildren(...docs.map((d) => h("tr", {}, ...[d.name, d.ext, d.pages ? String(d.pages) : "", String(d.chars),
       d.warnings.join(" · ")].map((value) => h("td", { text: value })))));
     $("docs-note").textContent = docs.length
-      ? "Para añadir o quitar documentos usa secondbrain ingest / documents --borrar, o las herramientas de tu IA."
+      ? "Para quitar un documento usa secondbrain documents --borrar, o las herramientas de tu IA."
       : "Este proyecto no tiene documentos ingeridos.";
   } catch (error) { body.replaceChildren(); $("docs-note").textContent = error.message; }
 }
@@ -345,6 +389,7 @@ $("sync").addEventListener("click", doSync);
 $("add-toggle").addEventListener("click", () => { $("add").hidden = !$("add").hidden; });
 $("add").addEventListener("submit", doAdd);
 $("search").addEventListener("submit", doSearch);
+$("upload").addEventListener("submit", doUpload);
 $("status").addEventListener("change", () => guarded(loadBacklog));
 for (const button of document.querySelectorAll("#tabs button")) button.addEventListener("click", () => showTab(button.dataset.tab));
 

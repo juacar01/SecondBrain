@@ -168,17 +168,19 @@ def _render(command: str, result: Any) -> str:
 
 
 def _backup(config: Config, args: Any) -> str:
-    name = f"secondbrain-{datetime.now():%Y%m%d-%H%M%S}.zip"
+    name = f"secondbrain-{args.proyecto + '-' if getattr(args, 'proyecto', '') else ''}{datetime.now():%Y%m%d-%H%M%S}.zip"
     # por defecto en la carpeta de datos: la copia lleva TODOS los proyectos y no debe acabar en el git de uno
     target = Path(args.file).resolve() if args.file else (config.data_dir / "backups" / name).resolve()
     for project in call(config, "projects", {}):
         root = project["root_path"]
+        if getattr(args, "proyecto", "") and project["name"] != args.proyecto:
+            continue
         if args.file and not args.aqui and root and target.is_relative_to(Path(root).resolve()):
             raise CommandError(f"Ese destino esta dentro del proyecto '{project['name']}' y la copia lleva "
                                "todos tus proyectos. Elige otra carpeta, o anade --aqui")
     if target.exists():
         raise CommandError(f"Ya existe {target}: indica otro nombre")
-    result = call(config, "backup", {}, timeout=600)
+    result = call(config, "backup", {"project": args.proyecto} if getattr(args, "proyecto", "") else {}, timeout=600)
     data = base64.b64decode(result.pop("archive"))
     try:
         target.parent.mkdir(parents=True, exist_ok=True)

@@ -24,6 +24,9 @@ class Config:
     data_dir: Path
     port: int = DEFAULT_PORT
     semantic: bool = True
+    backup_hours: int = 0  # copias automaticas cada N horas; 0 = desactivadas
+    backup_keep: int = 7
+    store: str = "sqlite"  # "sqlite" o "docker" (Neo4j + Qdrant)
 
     @property
     def database(self) -> Path:
@@ -47,13 +50,21 @@ def load_config() -> Config | None:
     # Una ruta relativa se resuelve contra la carpeta de SecondBrain, para poder moverla.
     if not data_dir.is_absolute():
         data_dir = home_dir() / data_dir
-    return Config(data_dir, int(raw.get("port", DEFAULT_PORT)), bool(raw.get("semantic_search", True)))
+    return Config(data_dir, int(raw.get("port", DEFAULT_PORT)), bool(raw.get("semantic_search", True)),
+                  max(0, int(raw.get("backup_hours", 0))), max(1, int(raw.get("backup_keep", 7))),
+                  "docker" if raw.get("store") == "docker" else "sqlite")
 
 
-def save_config(data_dir: str, port: int, semantic: bool = True) -> Config:
+def save_config(data_dir: str, port: int, semantic: bool = True, backup_hours: int = 0,
+                backup_keep: int = 7, store: str = "sqlite") -> Config:
     path = config_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"data_dir": data_dir, "port": port, "semantic_search": semantic}, indent=2), encoding="utf-8")
+    values = {"data_dir": data_dir, "port": port, "semantic_search": semantic}
+    if backup_hours:  # solo se escribe si se activa: el archivo de quien no la usa no cambia
+        values |= {"backup_hours": backup_hours, "backup_keep": backup_keep}
+    if store == "docker":
+        values["store"] = "docker"
+    path.write_text(json.dumps(values, indent=2), encoding="utf-8")
     config = load_config()
     assert config is not None
     return config

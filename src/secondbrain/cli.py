@@ -5,9 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from secondbrain import __version__, client
-from secondbrain.config import DEFAULT_PORT, Config, load_config, save_config
+from secondbrain.config import DEFAULT_PORT, Config, home_dir, load_config, save_config
 
 
 def client_help(config: Config) -> str:
@@ -25,6 +26,44 @@ def _ask(question: str, default: str) -> str:
         return default
 
 
+def _ask_store(current: str, data_dir: Path) -> str:
+    """Pregunta el almacen. Elegir Docker comprueba que se puede usar; si no, se queda en el que habia."""
+    while True:
+        answer = _ask("Almacen de datos: sqlite (sin instalar nada) o docker (Neo4j + Qdrant, necesita Docker)",
+                      current).lower()
+        if answer in ("sqlite", "docker"):
+            break
+        print("Escribe sqlite o docker.")
+    if answer == "sqlite":
+        return "sqlite"
+    from secondbrain.store import docker_env
+
+    try:
+        import neo4j  # noqa: F401
+        import qdrant_client  # noqa: F401
+    except ImportError:
+        print("Falta el extra de Docker: ejecuta 'uv sync --extra docker' y vuelve a configurar. Se mantiene "
+              f"el almacen {current}.")
+        return current
+    try:
+        states = (docker_env.container_state(docker_env.REAL.neo4j), docker_env.container_state(docker_env.REAL.qdrant))
+    except docker_env.DockerError as exc:
+        print(f"{exc}. Se mantiene el almacen {current}.")
+        return current
+    if not all(states) or not docker_env.credentials_path(data_dir, docker_env.REAL).exists():
+        create = _ask("Crear ahora los contenedores secondbrain-neo4j y secondbrain-qdrant (solo 127.0.0.1; "
+                      "descarga unos 1,2 GB si faltan las imagenes) s/n", "n")
+        if not create.lower().startswith("s"):
+            print(f"Sin contenedores no se puede usar Docker. Se mantiene el almacen {current}.")
+            return current
+        try:
+            docker_env.up(data_dir)
+        except docker_env.DockerError as exc:
+            print(f"{exc}. Se mantiene el almacen {current}.")
+            return current
+    return "docker"
+
+
 def setup() -> Config:
     """Configurador basico. El completo (almacen Docker y OCR) llega en fases posteriores."""
     current = load_config()
@@ -37,7 +76,13 @@ def setup() -> Config:
         print("Indica un numero entre 1024 y 65535.")
     default = "n" if current and not current.semantic else "s"
     semantic = _ask("Busqueda por significado (descarga unos 490 MB la primera vez) s/n", default)
-    config = save_config(data_dir, int(answer), semantic.lower().startswith("s"))
+    while True:
+        hours = _ask("Copia de seguridad automatica cada cuantas horas (0 = no)", str(current.backup_hours if current else 0))
+        if hours.isdigit() and int(hours) <= 24 * 30:
+            break
+        print("Indica un numero de horas entre 0 y 720.")
+    config = save_config(data_dir, int(answer), semantic.lower().startswith("s"), int(hours),
+                         current.backup_keep if current else 7)
     print(f"\nDatos en: {config.data_dir}\n\n{client_help(config)}")
     return config
 
@@ -55,20 +100,28 @@ def serve(config: Config) -> None:
 
     from secondbrain.app import HOST, create_app
     from secondbrain.semantic import FastEmbedder, SemanticIndex
-    from secondbrain.store import SqliteStore
+    from secondbrain.store.factory import StoreUnavailable, open_store
 
     truststore.inject_into_ssl()  # usa los certificados del sistema, como el navegador
-    store = SqliteStore(config.database)
+    try:
+        store = open_store(config)
+    except StoreUnavailable as exc:
+        raise SystemExit(str(exc)) from exc
     semantic = None
     if config.semantic:
         semantic = SemanticIndex(store, FastEmbedder(config.data_dir / "models" / "fastembed"))
         for project in store.list_projects():
             semantic.schedule(project["name"])
     print(f"SecondBrain {__version__} en {config.url}  (Ctrl+C para salir)", flush=True)
+    from secondbrain.scheduler import BackupScheduler
+
+    scheduler = BackupScheduler(store, config.data_dir, config.backup_hours, config.backup_keep)
+    scheduler.start()
     try:
         uvicorn.run(create_app(store, config.data_dir, semantic), host=HOST, port=config.port,
                     log_level="warning")
     finally:
+        scheduler.stop()
         if semantic:
             semantic.close()
         store.close()
@@ -95,9 +148,13 @@ def build_parser() -> argparse.ArgumentParser:
     auto = add("autostart", "arranca SecondBrain con la sesion de Windows (opcional)", output=False)
     auto.add_argument("action", choices=["install", "uninstall", "status"])
     auto.add_argument("--carpeta", default="", help="carpeta de destino (por defecto, Inicio de Windows)")
+    dock = add("docker", "contenedores Neo4j y Qdrant del modo Docker (opcional)", output=False)
+    dock.add_argument("action", choices=["up", "down", "stop", "status"])
+    dock.add_argument("--borrar-datos", action="store_true", help="con down: borra tambien los volumenes (los datos)")
     add("projects", "lista los proyectos")
     make = add("backup", "guarda todo el cerebro en un zip")
     make.add_argument("file", nargs="?", default="", help="destino (por defecto, data/backups)")
+    make.add_argument("--proyecto", default="", help="solo este proyecto (por defecto, todos)")
     make.add_argument("--aqui", action="store_true", help="permite guardarla dentro de un proyecto")
     back = add("restore", "restaura una copia en un cerebro vacio")
     back.add_argument("file", help="copia .zip")
@@ -141,8 +198,6 @@ def main(argv: list[str] | None = None) -> None:
         setup()
         return
     if args.command == "skill":
-        from pathlib import Path
-
         from secondbrain.skill import install
 
         try:
@@ -152,8 +207,6 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Skill instalada en {target}\nAbre una sesion nueva de Claude Code y escribe /secondbrain")
         return
     if args.command == "autostart":
-        from pathlib import Path
-
         from secondbrain import autostart
 
         folder = Path(args.carpeta) if args.carpeta else None
@@ -166,6 +219,29 @@ def main(argv: list[str] | None = None) -> None:
             else:
                 print("Instalado" if autostart.status(folder) else "No instalado")
         except (ValueError, OSError) as exc:
+            raise SystemExit(str(exc)) from exc
+        return
+    if args.command == "docker":
+        from secondbrain.store import docker_env
+
+        config = load_config() or setup()
+        try:
+            if args.action == "up":
+                result = docker_env.up(config.data_dir)
+                print("Contenedores listos." if not result["created"] else f"Creados: {', '.join(result['created'])}")
+                print(f"Neo4j (bolt) {result['bolt']} - Qdrant {result['qdrant']}")
+                print(f"Credenciales: {result['credentials']}")
+            elif args.action == "down":
+                result = docker_env.down(config.data_dir, delete_data=args.borrar_datos)
+                print(f"Quitados: {', '.join(result['removed']) or 'ninguno'}")
+                print(f"Volumenes borrados: {', '.join(result['volumes_deleted'])}" if args.borrar_datos
+                      else "Los datos (volumenes) se conservan; para borrarlos: down --borrar-datos")
+            elif args.action == "stop":
+                print(f"Parados: {', '.join(docker_env.stop()) or 'ninguno'}")
+            else:
+                for key, value in docker_env.status(config.data_dir).items():
+                    print(f"{key}: {value}")
+        except docker_env.DockerError as exc:
             raise SystemExit(str(exc)) from exc
         return
     config = load_config() or setup()

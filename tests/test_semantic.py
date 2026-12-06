@@ -67,7 +67,8 @@ def test_solo_recalcula_lo_que_cambia_y_limpia_lo_borrado(index):
     assert [r["id"] for r in index.search("maquillaje")] == ["b"]
     store.delete_project("demo", force=True)
     assert store.vector_search([1.0] + [0.0] * 383, None, 5) == []
-    assert store._rows("SELECT count(*) AS n FROM chunk_vectors")[0]["n"] == 0
+    if hasattr(store, "_rows"):  # internos de SQLite; en Docker basta lo anterior
+        assert store._rows("SELECT count(*) AS n FROM chunk_vectors")[0]["n"] == 0
 
 
 def test_sin_modelo_se_busca_por_palabras(store):

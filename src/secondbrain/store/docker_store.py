@@ -208,13 +208,13 @@ class DockerStore(Store):
         return rows[0]["p"]
 
     def list_projects(self) -> list[dict[str, Any]]:
-        rows = self._read(
-            "MATCH (p:Project {ns: $ns}) "
-            "CALL { WITH p MATCH (n:Node {ns: $ns, project: p.name}) RETURN count(n) AS nodes } "
-            "CALL { WITH p MATCH (:Node {ns: $ns, project: p.name})-[r:REL]->() RETURN count(r) AS edges } "
-            "RETURN p.name AS name, p.description AS description, p.root_path AS root_path, nodes, edges "
-            "ORDER BY name")
-        return rows
+        projects = self._read("MATCH (p:Project {ns: $ns}) RETURN p.name AS name, p.description AS description, "
+                              "p.root_path AS root_path ORDER BY name")
+        nodes = {r["project"]: r["c"] for r in self._read(
+            "MATCH (n:Node {ns: $ns}) RETURN n.project AS project, count(n) AS c")}
+        edges = {r["project"]: r["c"] for r in self._read(
+            "MATCH ()-[r:REL {ns: $ns}]->() RETURN r.project AS project, count(r) AS c")}
+        return [p | {"nodes": nodes.get(p["name"], 0), "edges": edges.get(p["name"], 0)} for p in projects]
 
     def set_root(self, name: str, root_path: str) -> None:
         def work(tx: Any) -> None:

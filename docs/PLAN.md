@@ -15,7 +15,7 @@ Un servicio local que funciona como segundo cerebro para las IA: guarda el grafo
 | Docker | 100 % funcional sin él; si se activa, instala y configura contenedores, incluido el OCR | Confirmado |
 | OCR | Caja negra reemplazable | Confirmado |
 | Coste | 0 tokens de pago; el enriquecimiento con IA solo bajo petición | Confirmado |
-| Datos | **Un solo almacén activo, elegido en el configurador**: SQLite, o Neo4j + Qdrant en Docker. Sin copias entre ellos | Confirmado |
+| Datos | **Un solo almacén activo, elegido en el configurador**: SQLite, o Neo4j + Qdrant en Docker. Una copia de seguridad hecha en un modo se restaura en el otro | Confirmado |
 | Primer arranque | Configurador que pregunta cómo funcionar y crea los contenedores si se elige Docker | Confirmado |
 | Copia de seguridad | Exportar y restaurar el cerebro completo para cambiar de PC | Confirmado |
 | Arranque | Por capas: `start.bat` (fase 1), inicio con la sesión de Windows (fase 3), icono en la bandeja en Rust/Tauri (fase 7) | Confirmado |
@@ -232,9 +232,12 @@ Cada fase termina cuando se cumple su criterio. No se empieza la siguiente sin �
 - **Hecho cuando:** las páginas de `experiments/ocr` se procesan desde el servicio con resultados equivalentes, y sin tarjeta NVIDIA funciona el respaldo.
 
 ### Fase 6. Modo Docker
-- **Primero una prueba:** acceso a la RTX 5060 desde un contenedor (Docker Desktop con WSL2). No probado todavía.
+- **Primero una prueba:** acceso a la RTX 5060 desde un contenedor (Docker Desktop con WSL2). **Hecha (2026-12-06): funciona** (`docker run --gpus all` ve la RTX 5060, controlador 621.47). El OCR sigue en CPU y nativo; el conversor en contenedor queda fuera de alcance.
 - Implementación de `Store` sobre Neo4j y Qdrant.
-- Contenedores para Neo4j, Qdrant y el conversor (el mismo código y la misma pila de la fase 5). Puertos y nombres distintos a los de RagData.
+- Contenedores para Neo4j y Qdrant (`secondbrain-neo4j`, `secondbrain-qdrant`; volúmenes `secondbrain_neo4j` y `secondbrain_qdrant`; solo en 127.0.0.1: Neo4j bolt 17687 sin publicar su navegador, Qdrant 16333; límites de memoria 2 g y 1 g; imágenes de versión fija; contraseña y clave generadas en `data/docker.json`). Nada que ver con los contenedores de RagData ni de otros proyectos.
+- **PR A (hecho):** `DockerStore` como extra opcional `docker` (`uv sync --extra docker`), las pruebas del contrato `Store` parametrizadas para correr contra SQLite y Docker (variable `SECONDBRAIN_TEST_DOCKER` con un par desechable, nunca el real; cada prueba usa su propio *namespace* y solo borra el suyo), trabajo `docker` en CI con Neo4j y Qdrant de servicio, y `secondbrain docker up|down|stop|status`.
+- **Diferencias conocidas con SQLite:** la búsqueda por palabras usa el índice de texto de Neo4j (mismas raíces y mismo peso del nombre, pero el orden exacto puede variar); la limpieza de fragmentos de nodos borrados es explícita (SQLite lo hace con un disparador); el estado local (`meta` y fragmentos) sigue en un SQLite. Neo4j Community no tiene claves compuestas: cada nodo lleva una clave única `namespace+proyecto+id`.
+- **Rendimiento (zod, 7516 nodos y 12346 relaciones):** sincronización en Docker 11,4 s frente a 9,2 s en SQLite (misma máquina); segunda sincronización sin cambios 10,9 s frente a 8,3 s; búsqueda 36 ms frente a 2 ms.
 - Configurador completo, con la opción Docker. Si Docker no responde en ese modo, el servicio lo avisa y no cambia de almacén por su cuenta.
 - **Hecho cuando:** la batería de pruebas pasa en los dos almacenes y una copia hecha en un modo se restaura en el otro.
 

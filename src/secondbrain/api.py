@@ -16,7 +16,7 @@ from fastmcp import FastMCP
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from secondbrain import background, backup, ops
+from secondbrain import background, backup, documents, ops
 from secondbrain.vault import backlog, notes
 from secondbrain.semantic import SemanticIndex
 from secondbrain.store import Store
@@ -117,6 +117,21 @@ def register(mcp: FastMCP, store: Store, data_dir: Path, semantic: SemanticIndex
     def list_backlog(body: dict[str, Any]) -> list[dict[str, Any]]:
         return backlog.list_tasks(notes.require_vault(store.get_project(project(body))), str(body.get("status", "")))
 
+    def ingest(body: dict[str, Any]) -> dict[str, Any]:
+        name = project(body)
+        if body.get("file"):
+            file = Path(body["file"])
+            if not file.is_absolute():
+                file = Path(body.get("cwd", ".")) / file
+            result: dict[str, Any] = documents.ingest(store, data_dir, name, str(file))
+        else:
+            result = documents.ingest_inbox(store, data_dir, name)
+        if semantic:
+            semantic.schedule(name)
+        return result
+
+    route("ingest", ingest)
+    route("documents", lambda b: documents.list_documents(data_dir, project(b)))
     route("graph", graph)
     route("top", top)
     route("notes", list_notes)

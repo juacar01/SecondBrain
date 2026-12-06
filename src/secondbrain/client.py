@@ -101,6 +101,27 @@ def _where(item: dict[str, Any]) -> str:
     return f"{item['file_path']}:{item['start_line']}" if item.get("start_line") else item["file_path"]
 
 
+def _warnings(item: dict[str, Any]) -> str:
+    return "".join(f"{chr(10)}    aviso: {w}" for w in item["warnings"])
+
+
+def _documents(result: list[dict[str, Any]]) -> str:
+    lines = []
+    for d in result:
+        pages = f", {d['pages']} paginas" if d["pages"] else ""
+        lines.append(f"{d['name']}  ({d['chars']} caracteres{pages})" + _warnings(d))
+    return chr(10).join(lines) or "Sin documentos"
+
+
+def _ingest(result: dict[str, Any]) -> str:
+    items = result["ingested"] if "ingested" in result else [result]
+    lines = [f"{i['name']}: {i['state']}, {i['sections']} secciones" + _warnings(i) for i in items]
+    lines += [f"{f['file']}: ERROR {f['error']}" for f in result.get("failed", [])]
+    if not lines:
+        lines = [f"Inbox vacio: deja archivos en {result['inbox']}"]
+    return chr(10).join(lines)
+
+
 def _render(command: str, result: Any) -> str:
     if command == "projects":
         lines = []
@@ -110,6 +131,10 @@ def _render(command: str, result: Any) -> str:
             if auto := p.get("last_auto_sync"):
                 lines.append(f"    sync automatica {auto['at']}: {'bien' if auto['ok'] else auto['error']}")
         return "\n".join(lines) or "No hay proyectos: usa 'secondbrain init' en la carpeta de uno"
+    if command == "documents":
+        return _documents(result)
+    if command == "ingest":
+        return _ingest(result)
     if command == "query":
         lines = []
         for r in result["results"]:
@@ -234,11 +259,11 @@ def run(config: Config, command: str, args: Any) -> str:
     body: dict[str, Any] = {"cwd": os.getcwd()}
     if getattr(args, "project", ""):
         body["project"] = args.project
-    for key in ("query", "source", "target", "name", "limit", "all", "vault"):
+    for key in ("query", "source", "target", "name", "limit", "all", "vault", "file"):
         if (value := getattr(args, key, None)) not in (None, ""):
             body[key] = value
     # la primera sincronizacion de un proyecto grande puede tardar
-    timeout = 1800 if command in ("sync", "init") else 120
+    timeout = 1800 if command in ("sync", "init", "ingest") else 120
     if getattr(args, "background", False):
         body["background"], timeout = True, 3  # lo usan los hooks: no pueden hacer esperar a git
     result = call(config, command, body, timeout=timeout)

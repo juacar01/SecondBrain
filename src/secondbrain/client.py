@@ -133,6 +133,8 @@ def _render(command: str, result: Any) -> str:
         return "\n".join(lines) or "No hay proyectos: usa 'secondbrain init' en la carpeta de uno"
     if command == "documents":
         return _documents(result)
+    if command == "delete_document":
+        return f"Quitado {result['name']} ({result['removed_nodes']} nodos)"
     if command == "ingest":
         return _ingest(result)
     if command == "query":
@@ -266,6 +268,8 @@ def run(config: Config, command: str, args: Any) -> str:
     timeout = 3600 if command == "ingest" else 1800 if command in ("sync", "init") else 120
     if getattr(args, "background", False):
         body["background"], timeout = True, 3  # lo usan los hooks: no pueden hacer esperar a git
+    if command == "documents" and getattr(args, "borrar", ""):
+        command, body["document"] = "delete_document", args.borrar
     result = call(config, command, body, timeout=timeout)
     if args.json:
         return json.dumps(result, ensure_ascii=False)

@@ -273,3 +273,78 @@ def test_ingesta_con_ocr_marca_el_texto_y_reconvierte(setup):
     with pytest.raises(ValueError, match="OCR"):
         documents.ingest(store, data, "demo", str(root / "scan.png"))
     assert documents.ingest(store, data, "demo", str(root / "scan.png"), ocr=True)["sections"] >= 1
+
+
+# ---- copia de seguridad y borrado ---------------------------------------------------------------------
+
+def _copy_with_documents(tmp_path):
+    from secondbrain import backup
+
+    old = SqliteStore(tmp_path / "old.db")
+    root = tmp_path / "app"
+    root.mkdir()
+    old.create_project("demo", root_path=str(root))
+    data_old = tmp_path / "data_old"
+    make_docx(root / "contrato.docx")
+    documents.ingest(old, data_old, "demo", str(root / "contrato.docx"))
+    return backup, old, data_old, root
+
+
+def test_la_copia_incluye_los_originales_y_se_restauran(tmp_path):
+    backup, old, data_old, root = _copy_with_documents(tmp_path)
+    archive, summary = backup.create(old, data_old)
+    assert summary["document_files"] == 3 and summary["documents_skipped"] == 0
+    new, data_new = SqliteStore(tmp_path / "new.db"), tmp_path / "data_new"
+    report = backup.restore(new, archive, data_dir=data_new)
+    assert report["document_files"] == 3
+    restored = documents.list_documents(data_new, "demo")
+    assert [d["name"] for d in restored] == ["contrato.docx"]
+    folder = next((data_new / "documents" / "demo").iterdir())
+    assert (folder / "original.docx").read_bytes() == (root / "contrato.docx").read_bytes()
+    assert new.search("fianza", "demo")  # el texto tambien esta en el grafo restaurado
+    # sin repetir la conversion: el mismo archivo ya consta como ingerido
+    assert documents.ingest(new, data_new, "demo", str(root / "contrato.docx"))["state"] == "ya ingerido"
+
+
+def test_copia_sin_carpeta_de_datos_no_escribe_documentos(tmp_path):
+    backup, old, data_old, _ = _copy_with_documents(tmp_path)
+    archive, _ = backup.create(old, data_old)
+    new = SqliteStore(tmp_path / "new.db")
+    backup.restore(new, archive)  # la API siempre pasa data_dir; sin el, solo se restaura el grafo
+    assert not (tmp_path / "documents").exists()
+
+
+@pytest.mark.parametrize("evil", ["documents/0/../../x/meta.json", "documents/0/0123456789abcdef/evil.exe",
+                                  "documents/9/0123456789abcdef/meta.json", "documents/0/ZZZ/meta.json",
+                                  "documents/0/0123456789abcdef/original.exe"])
+def test_rechaza_documentos_peligrosos_en_la_copia(tmp_path, evil):
+    import io
+
+    backup, old, data_old, _ = _copy_with_documents(tmp_path)
+    archive, _ = backup.create(old, data_old)
+    source = zipfile.ZipFile(io.BytesIO(archive))
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as out:
+        for name in source.namelist():
+            out.writestr(name, source.read(name))
+        out.writestr(evil, b"x")
+    new, data_new = SqliteStore(tmp_path / "new.db"), tmp_path / "data_new"
+    with pytest.raises(ValueError, match="no permitid"):
+        backup.restore(new, buffer.getvalue(), data_dir=data_new)
+    assert new.list_projects() == [] and not data_new.exists()
+
+
+def test_borrar_documento(setup):
+    store, data, root = setup
+    (root / "uno.txt").write_text("# T\nalpha", encoding="utf-8")
+    (root / "dos.txt").write_text("# T\nbeta", encoding="utf-8")
+    first = documents.ingest(store, data, "demo", str(root / "uno.txt"))
+    documents.ingest(store, data, "demo", str(root / "dos.txt"))
+    result = documents.delete(store, data, "demo", first["document"])
+    assert result["name"] == "uno.txt" and result["removed_nodes"] >= 1
+    assert not store.search("alpha", "demo") and store.search("beta", "demo")
+    assert [d["name"] for d in documents.list_documents(data, "demo")] == ["dos.txt"]
+    assert (root / "uno.txt").exists()  # el archivo del usuario no se toca
+    for bad in (first["document"], "../../etc", ""):
+        with pytest.raises(ValueError):
+            documents.delete(store, data, "demo", bad)

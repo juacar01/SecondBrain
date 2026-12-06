@@ -91,13 +91,14 @@ async function refreshTab() {
   if (!state.project) return;
   if (state.tab === "graph") await showTop();
   else if (state.tab === "notes") await loadNotes();
-  else await loadBacklog();
+  else if (state.tab === "backlog") await loadBacklog();
+  else await loadDocuments();
 }
 
 function showTab(name) {
   state.tab = name;
   for (const button of document.querySelectorAll("#tabs button")) button.classList.toggle("on", button.dataset.tab === name);
-  for (const id of ["graph", "notes", "backlog"]) $("tab-" + id).hidden = id !== name;
+  for (const id of ["graph", "notes", "backlog", "documents"]) $("tab-" + id).hidden = id !== name;
   guarded(refreshTab);
 }
 
@@ -300,6 +301,19 @@ async function loadBacklog() {
       .map((value) => h("td", { text: value })))));
     if (!tasks.length) $("tasks-note").textContent = "No hay tareas con este filtro.";
   } catch (error) { body.replaceChildren(); $("tasks-note").textContent = error.message; }
+}
+
+async function loadDocuments() {
+  const body = $("docs").tBodies[0];
+  $("docs-note").textContent = "";
+  try {
+    const docs = await api("documents", { project: state.project });
+    body.replaceChildren(...docs.map((d) => h("tr", {}, ...[d.name, d.ext, d.pages ? String(d.pages) : "", String(d.chars),
+      d.warnings.join(" · ")].map((value) => h("td", { text: value })))));
+    $("docs-note").textContent = docs.length
+      ? "Para añadir o quitar documentos usa secondbrain ingest / documents --borrar, o las herramientas de tu IA."
+      : "Este proyecto no tiene documentos ingeridos.";
+  } catch (error) { body.replaceChildren(); $("docs-note").textContent = error.message; }
 }
 
 // ---- acciones -------------------------------------------------------------------

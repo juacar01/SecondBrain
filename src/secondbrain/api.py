@@ -77,13 +77,13 @@ def register(mcp: FastMCP, store: Store, data_dir: Path, semantic: SemanticIndex
         return result
 
     def make_backup(_: dict[str, Any]) -> dict[str, Any]:
-        data, summary = backup.create(store)
+        data, summary = backup.create(store, data_dir)
         # el archivo lo escribe el comando: el servicio no recibe rutas donde guardar
         return summary | {"archive": base64.b64encode(data).decode("ascii")}
 
     def restore(body: dict[str, Any]) -> dict[str, Any]:
         report = backup.restore(store, base64.b64decode(body["archive"], validate=True), body.get("roots") or {},
-                                body.get("base", ""), bool(body.get("dry_run")))
+                                body.get("base", ""), bool(body.get("dry_run")), data_dir)
         if semantic and not report["dry_run"]:
             for name in report["projects"]:
                 semantic.schedule(name)
@@ -132,6 +132,7 @@ def register(mcp: FastMCP, store: Store, data_dir: Path, semantic: SemanticIndex
 
     route("ingest", ingest)
     route("documents", lambda b: documents.list_documents(data_dir, project(b)))
+    route("delete_document", lambda b: documents.delete(store, data_dir, project(b), str(b["document"])))
     route("graph", graph)
     route("top", top)
     route("notes", list_notes)

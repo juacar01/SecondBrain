@@ -29,6 +29,7 @@
   <button data-tab="graph" class="on" type="button">Buscar y grafo</button>
   <button data-tab="notes" type="button">Notas</button>
   <button data-tab="backlog" type="button">Backlog</button>
+  <button data-tab="documents" type="button">Documentos</button>
 </nav>
 <main>
   <section id="tab-graph">
@@ -65,6 +66,10 @@
     </label>
     <table id="tasks"><thead><tr><th>Id</th><th>Tarea</th><th>Estado</th><th>Prioridad</th><th>Progreso</th></tr></thead><tbody></tbody></table>
     <p id="tasks-note" class="muted"></p>
+  </section>
+  <section id="tab-documents" hidden>
+    <table id="docs"><thead><tr><th>Documento</th><th>Tipo</th><th>Páginas</th><th>Caracteres</th><th>Avisos</th></tr></thead><tbody></tbody></table>
+    <p id="docs-note" class="muted"></p>
   </section>
 </main>
 <script src="/static/app.js"></script>

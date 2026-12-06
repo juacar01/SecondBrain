@@ -77,8 +77,8 @@ def register(mcp: FastMCP, store: Store, data_dir: Path, semantic: SemanticIndex
             semantic.schedule(result["project"])
         return result
 
-    def make_backup(_: dict[str, Any]) -> dict[str, Any]:
-        data, summary = backup.create(store, data_dir)
+    def make_backup(body: dict[str, Any]) -> dict[str, Any]:
+        data, summary = backup.create(store, data_dir, str(body.get("project") or ""))
         # el archivo lo escribe el comando: el servicio no recibe rutas donde guardar
         return summary | {"archive": base64.b64encode(data).decode("ascii")}
 

@@ -37,7 +37,13 @@ def setup() -> Config:
         print("Indica un numero entre 1024 y 65535.")
     default = "n" if current and not current.semantic else "s"
     semantic = _ask("Busqueda por significado (descarga unos 490 MB la primera vez) s/n", default)
-    config = save_config(data_dir, int(answer), semantic.lower().startswith("s"))
+    while True:
+        hours = _ask("Copia de seguridad automatica cada cuantas horas (0 = no)", str(current.backup_hours if current else 0))
+        if hours.isdigit() and int(hours) <= 24 * 30:
+            break
+        print("Indica un numero de horas entre 0 y 720.")
+    config = save_config(data_dir, int(answer), semantic.lower().startswith("s"), int(hours),
+                         current.backup_keep if current else 7)
     print(f"\nDatos en: {config.data_dir}\n\n{client_help(config)}")
     return config
 
@@ -65,10 +71,15 @@ def serve(config: Config) -> None:
         for project in store.list_projects():
             semantic.schedule(project["name"])
     print(f"SecondBrain {__version__} en {config.url}  (Ctrl+C para salir)", flush=True)
+    from secondbrain.scheduler import BackupScheduler
+
+    scheduler = BackupScheduler(store, config.data_dir, config.backup_hours, config.backup_keep)
+    scheduler.start()
     try:
         uvicorn.run(create_app(store, config.data_dir, semantic), host=HOST, port=config.port,
                     log_level="warning")
     finally:
+        scheduler.stop()
         if semantic:
             semantic.close()
         store.close()
@@ -98,6 +109,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("projects", "lista los proyectos")
     make = add("backup", "guarda todo el cerebro en un zip")
     make.add_argument("file", nargs="?", default="", help="destino (por defecto, data/backups)")
+    make.add_argument("--proyecto", default="", help="solo este proyecto (por defecto, todos)")
     make.add_argument("--aqui", action="store_true", help="permite guardarla dentro de un proyecto")
     back = add("restore", "restaura una copia en un cerebro vacio")
     back.add_argument("file", help="copia .zip")

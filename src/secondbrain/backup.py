@@ -67,8 +67,13 @@ def _document_files(data_dir: Path | None, project: str) -> tuple[list[tuple[Pat
     return found, skipped
 
 
-def create(store: Store, data_dir: Path | None = None) -> tuple[bytes, dict[str, Any]]:
+def create(store: Store, data_dir: Path | None = None, only: str = "") -> tuple[bytes, dict[str, Any]]:
+    """La copia de todos los proyectos, o solo de `only`."""
     records = list(store.export_records())
+    if only:
+        store.get_project(only)  # falla si no existe
+        records = [r for r in records if r["type"] == "header"
+                   or (r["type"] == "project" and r["name"] == only) or (r["type"] != "project" and r["project"] == only)]
     manifest: dict[str, Any] = {"format": FORMAT, "version": __version__,
                                 "created": datetime.now(timezone.utc).isoformat(timespec="seconds"), "projects": []}
     buffer = io.BytesIO()
@@ -157,8 +162,10 @@ def restore(store: Store, data: bytes, roots: dict[str, str] | None = None, base
             dry_run: bool = False, data_dir: Path | None = None) -> dict[str, Any]:
     """Restaura en un almacen vacio. Nunca sobrescribe archivos ni anade notas a un vault que ya exista."""
     archive, manifest, records = _read(data)
-    if store.list_projects():
-        raise ValueError("Solo se puede restaurar en un almacen vacio: ya hay proyectos")
+    clash = sorted({p["name"] for p in manifest["projects"]} & {p["name"] for p in store.list_projects()})
+    if clash:
+        raise ValueError(f"Ya existen proyectos con estos nombres: {clash}. Solo se restaura en un almacen vacio "
+                         "o con proyectos de otro nombre")
     roots = roots or {}
     unknown = set(roots) - {p["name"] for p in manifest["projects"]}
     if unknown:

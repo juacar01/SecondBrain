@@ -131,6 +131,14 @@ def _render(command: str, result: Any) -> str:
             if auto := p.get("last_auto_sync"):
                 lines.append(f"    sync automatica {auto['at']}: {'bien' if auto['ok'] else auto['error']}")
         return "\n".join(lines) or "No hay proyectos: usa 'secondbrain init' en la carpeta de uno"
+    if command == "links":
+        return "
+".join(f"{x['source']} --{x['relation']}--> {x['target']}" + (f"  ({x['note']})" if x["note"] else "")
+                         for x in result) or "No hay relaciones entre proyectos: usa 'secondbrain link A B'"
+    if command == "link":
+        return f"{result['source']} --{result['relation']}--> {result['target']}"
+    if command == "unlink":
+        return f"Quitadas {result['removed']} relaciones"
     if command == "documents":
         return _documents(result)
     if command == "delete_document":
@@ -263,7 +271,7 @@ def run(config: Config, command: str, args: Any) -> str:
     body: dict[str, Any] = {"cwd": os.getcwd()}
     if getattr(args, "project", ""):
         body["project"] = args.project
-    for key in ("query", "source", "target", "name", "limit", "all", "vault", "file", "ocr"):
+    for key in ("query", "source", "target", "name", "limit", "all", "vault", "file", "ocr", "relation", "note"):
         if (value := getattr(args, key, None)) not in (None, ""):
             body[key] = value
     # la primera sincronizacion de un proyecto grande puede tardar

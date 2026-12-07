@@ -91,3 +91,16 @@ def test_sin_servicio_y_sin_argumentos(tmp_path):
     result = run(service, tmp_path, "query", "x")
     assert result.returncode == 3 and "start.bat" in result.stderr
     assert "comando" in ok(service, tmp_path)
+
+
+def test_relaciones_entre_proyectos_por_comandos(service, tmp_path):
+    for name in ("api", "web"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "a.py").write_text("def f(): pass\n", encoding="utf-8")
+        ok(service, tmp_path / name, "init")
+    assert "No hay relaciones" in ok(service, tmp_path, "links")
+    assert "web --depende_de--> api" in ok(service, tmp_path, "link", "web", "api", "-r", "depende_de", "--note", "usa su API")
+    assert "usa su API" in ok(service, tmp_path, "links")
+    assert "api" in ok(service, tmp_path, "links", "--project", "web")
+    assert "Quitadas 1" in ok(service, tmp_path, "unlink", "web", "api")
+    assert run(service, tmp_path, "link", "web", "nada").returncode != 0

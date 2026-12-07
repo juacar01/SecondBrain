@@ -16,7 +16,7 @@ from typing import Any
 
 import re
 
-from secondbrain import __version__, converter, documents
+from secondbrain import __version__, converter, documents, links
 from secondbrain.files import SENSITIVE_RE, check_root
 from secondbrain.store import Store
 from secondbrain.vault.location import HOME_DIR, PROJECT_FILE, find_vault
@@ -74,6 +74,10 @@ def create(store: Store, data_dir: Path | None = None, only: str = "") -> tuple[
         store.get_project(only)  # falla si no existe
         records = [r for r in records if r["type"] == "header"
                    or (r["type"] == "project" and r["name"] == only) or (r["type"] != "project" and r["project"] == only)]
+    # relaciones entre proyectos: solo las que tienen sus dos extremos en la copia
+    names = {r["name"] for r in records if r["type"] == "project"}
+    records += [{"type": "project_link", **x} for x in links.list_links(store)
+                if x["source"] in names and x["target"] in names]
     manifest: dict[str, Any] = {"format": FORMAT, "version": __version__,
                                 "created": datetime.now(timezone.utc).isoformat(timespec="seconds"), "projects": []}
     buffer = io.BytesIO()
@@ -209,7 +213,9 @@ def restore(store: Store, data: bytes, roots: dict[str, str] | None = None, base
     for record in records:
         if record.get("type") == "project" and found.get(record["name"]):
             record["root_path"] = found[record["name"]]
-    store.import_records(records)
+    project_links = [{k: v for k, v in r.items() if k != "type"} for r in records if r.get("type") == "project_link"]
+    store.import_records([r for r in records if r.get("type") != "project_link"])
+    report["project_links"] = links.restore(store, project_links)
     for folder in vault_dirs:
         folder.mkdir(parents=True, exist_ok=True)
     for path, member in writes + doc_writes:

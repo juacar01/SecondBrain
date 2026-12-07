@@ -16,7 +16,7 @@ uv sync --extra docker
 
 ## Activar
 
-Elige `docker` como almacén en el configurador (`start.bat setup`); ofrece crear los contenedores. O a mano:
+Elige `docker` como almacén en el configurador (`start.bat setup`). **No hay que hacer nada más**: al elegirlo, crea solo los contenedores (descarga unos 1,2 GB la primera vez) y, cada vez que arranque el servicio, los crea o arranca si estaban parados o faltaban. Si Docker Desktop no está en marcha, el servicio se detiene con un aviso (no lo arranca por ti). Al volver a ejecutar el configurador se conserva el almacén elegido. A mano también se puede:
 
 ```
 secondbrain docker up        # crea/arranca los contenedores

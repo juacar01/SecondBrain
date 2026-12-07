@@ -132,8 +132,7 @@ def _render(command: str, result: Any) -> str:
                 lines.append(f"    sync automatica {auto['at']}: {'bien' if auto['ok'] else auto['error']}")
         return "\n".join(lines) or "No hay proyectos: usa 'secondbrain init' en la carpeta de uno"
     if command == "links":
-        return "
-".join(f"{x['source']} --{x['relation']}--> {x['target']}" + (f"  ({x['note']})" if x["note"] else "")
+        return chr(10).join(f"{x['source']} --{x['relation']}--> {x['target']}" + (f"  ({x['note']})" if x["note"] else "")
                          for x in result) or "No hay relaciones entre proyectos: usa 'secondbrain link A B'"
     if command == "link":
         return f"{result['source']} --{result['relation']}--> {result['target']}"

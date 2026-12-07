@@ -65,7 +65,7 @@ secondbrain links                    # todas (con --project web, las de ese proy
 secondbrain unlink web api           # quita la relación (-r para una concreta)
 ```
 
-Las IA lo hacen con `link_projects`, `unlink_projects` y `list_project_links`. Son relaciones **de proyecto a proyecto** (no de un nodo a otro) y se guardan en el almacén, no en `aportes.jsonl`. Entran en la copia de seguridad cuando los dos proyectos van en ella; al borrar un proyecto desaparecen sus relaciones.
+En la web, la pestaña **Relaciones** las muestra. Las IA lo hacen con `link_projects`, `unlink_projects` y `list_project_links`. Son relaciones **de proyecto a proyecto** (no de un nodo a otro) y se guardan en el almacén, no en `aportes.jsonl`. Entran en la copia de seguridad cuando los dos proyectos van en ella; al borrar un proyecto desaparecen sus relaciones.
 
 ## Borrar un proyecto
 

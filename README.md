@@ -11,7 +11,7 @@ Segundo cerebro **local** para las IA: guarda el grafo de código, los documento
 - **Grafo de código** de muchos lenguajes (con [graphify](https://pypi.org/project/graphifyy/)), sin gastar tokens y sin escribir en tu proyecto.
 - **Búsqueda** por palabras y por significado (modelo local multilingüe).
 - **Notas y backlog Kanban** en un vault de Obsidian dentro de cada proyecto.
-- **Documentos** (docx, xlsx, pdf, html, csv, txt, md) y OCR en CPU como respaldo.
+- **Documentos** (docx, xlsx, pptx, epub, pdf, html, csv, txt, md) y OCR en CPU como respaldo.
 - **Aportes de las IA** al grafo, que sobreviven a cada sincronización.
 - **Copias de seguridad** y cambio de PC; versión **portable** para Windows; **modo Docker** opcional (Neo4j + Qdrant).
 

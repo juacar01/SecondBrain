@@ -188,7 +188,7 @@ def build_parser() -> argparse.ArgumentParser:
     hook = add("hook", "hooks de git que sincronizan solos", project=True, output=False)
     hook.add_argument("action", choices=["install", "uninstall", "status"])
     ingest = add("ingest", "convierte un documento a texto buscable (sin archivo: el inbox del proyecto)", project=True)
-    ingest.add_argument("file", nargs="?", default="", help="docx, xlsx, pdf, html, csv, txt, md o imagen (con --ocr)")
+    ingest.add_argument("file", nargs="?", default="", help="docx, xlsx, pptx, epub, pdf, html, csv, txt, md o imagen (con --ocr)")
     ingest.add_argument("--ocr", action="store_true", help="lee con OCR en CPU las paginas sin texto y las imagenes")
     docs = add("documents", "lista los documentos ingeridos", project=True)
     docs.add_argument("--borrar", default="", metavar="ID", help="quita un documento ingerido (id doc:...)")

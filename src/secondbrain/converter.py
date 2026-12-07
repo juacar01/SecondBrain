@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-ALLOWED = {".docx", ".xlsx", ".pdf", ".html", ".htm", ".csv", ".txt", ".md"}
+ALLOWED = {".docx", ".xlsx", ".pptx", ".epub", ".pdf", ".html", ".htm", ".csv", ".txt", ".md"}
 IMAGES = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}  # solo con OCR
 MAX_OCR_PAGES = 100
 MAX_BYTES = 50_000_000

@@ -9,6 +9,7 @@ Con el servicio arrancado, abre `http://127.0.0.1:<puerto>/` (`localhost` tambi√
 - **Grafo:** exploraci√≥n por vecindad. Nunca se carga entero: como mucho ~120 elementos alrededor del elemento elegido.
 - **Notas:** lectura.
 - **Backlog:** lectura.
+- **Relaciones:** las de proyecto a proyecto, de solo lectura; pulsar el nombre de otro proyecto lo abre.
 - **Documentos:** lista, subida (con OCR opcional) y estado de los trabajos.
 
 Notas y backlog son de **solo lectura** en la web: las escriben las IA.

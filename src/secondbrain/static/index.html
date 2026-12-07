@@ -30,6 +30,7 @@
   <button data-tab="notes" type="button">Notas</button>
   <button data-tab="backlog" type="button">Backlog</button>
   <button data-tab="documents" type="button">Documentos</button>
+  <button data-tab="links" type="button">Relaciones</button>
 </nav>
 <main>
   <section id="tab-graph">
@@ -77,6 +78,10 @@
     <table id="jobs" hidden><thead><tr><th>Archivo</th><th>Estado</th><th>Detalle</th></tr></thead><tbody></tbody></table>
     <table id="docs"><thead><tr><th>Documento</th><th>Tipo</th><th>Páginas</th><th>Caracteres</th><th>Avisos</th></tr></thead><tbody></tbody></table>
     <p id="docs-note" class="muted"></p>
+  </section>
+  <section id="tab-links" hidden>
+    <table id="links"><thead><tr><th>Dirección</th><th>Proyecto</th><th>Relación</th><th>Nota</th></tr></thead><tbody></tbody></table>
+    <p id="links-note" class="muted"></p>
   </section>
 </main>
 <script src="/static/app.js"></script>

@@ -55,3 +55,13 @@ def test_en_la_copia_solo_van_las_que_tienen_sus_dos_extremos(two, tmp_path):
         ("a", "b", "depende_de"), ("a", "c", "relacionado_con")}
     parcial = SqliteStore(tmp_path / "parcial.db")
     assert backup.restore(parcial, solo, data_dir=tmp_path / "d2")["project_links"] == 0
+
+
+def test_la_web_tiene_la_pestana_de_relaciones():
+    from pathlib import Path
+
+    import secondbrain
+
+    static = Path(secondbrain.__file__).parent / "static"
+    assert 'data-tab="links"' in (static / "index.html").read_text(encoding="utf-8")
+    assert 'api("links"' in (static / "app.js").read_text(encoding="utf-8")

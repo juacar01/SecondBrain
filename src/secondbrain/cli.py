@@ -51,11 +51,8 @@ def _ask_store(current: str, data_dir: Path) -> str:
         print(f"{exc}. Se mantiene el almacen {current}.")
         return current
     if not all(states) or not docker_env.credentials_path(data_dir, docker_env.REAL).exists():
-        create = _ask("Crear ahora los contenedores secondbrain-neo4j y secondbrain-qdrant (solo 127.0.0.1; "
-                      "descarga unos 1,2 GB si faltan las imagenes) s/n", "n")
-        if not create.lower().startswith("s"):
-            print(f"Sin contenedores no se puede usar Docker. Se mantiene el almacen {current}.")
-            return current
+        print("Elegir Docker crea ahora los contenedores secondbrain-neo4j y secondbrain-qdrant (solo 127.0.0.1; "
+              "descarga unos 1,2 GB si faltan las imagenes). Puede tardar unos minutos...")
         try:
             docker_env.up(data_dir)
         except docker_env.DockerError as exc:
@@ -81,8 +78,10 @@ def setup() -> Config:
         if hours.isdigit() and int(hours) <= 24 * 30:
             break
         print("Indica un numero de horas entre 0 y 720.")
+    store = _ask_store(current.store if current else "sqlite", Path(data_dir) if Path(data_dir).is_absolute()
+                       else home_dir() / data_dir)
     config = save_config(data_dir, int(answer), semantic.lower().startswith("s"), int(hours),
-                         current.backup_keep if current else 7)
+                         current.backup_keep if current else 7, store)
     print(f"\nDatos en: {config.data_dir}\n\n{client_help(config)}")
     return config
 
@@ -94,6 +93,15 @@ def serve(config: Config) -> None:
         raise SystemExit(f"SecondBrain ya esta arrancado en {config.url}")
     if owner == "otro":
         raise SystemExit(client.occupied_message(config.port))
+
+    if config.store == "docker":  # el almacen elegido se levanta solo: crea o arranca los contenedores si hace falta
+        from secondbrain.store import docker_env
+
+        try:
+            if docker_env.ensure_up(config.data_dir):
+                print("Contenedores de Docker listos.", flush=True)
+        except docker_env.DockerError as exc:
+            raise SystemExit(f"{exc}\nSecondBrain no usa SQLite en su lugar: tus datos estan en Neo4j y Qdrant.") from exc
 
     import truststore
     import uvicorn

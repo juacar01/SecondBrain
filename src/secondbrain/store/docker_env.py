@@ -166,6 +166,15 @@ def up(data_dir: Path, stack: Stack = REAL) -> dict[str, Any]:
             "qdrant": f"http://{HOST}:{stack.qdrant_port}"}
 
 
+def ensure_up(data_dir: Path, stack: Stack = REAL) -> bool:
+    """Deja los contenedores funcionando: los crea o arranca si hace falta. Devuelve True si hizo algo."""
+    if (credentials_path(data_dir, stack).exists() and container_state(stack.neo4j) == "running"
+            and container_state(stack.qdrant) == "running"):
+        return False
+    up(data_dir, stack)
+    return True
+
+
 def down(data_dir: Path, stack: Stack = REAL, delete_data: bool = False) -> dict[str, Any]:
     """Para y quita los contenedores. Los volumenes (los datos) solo se borran con delete_data."""
     removed = []

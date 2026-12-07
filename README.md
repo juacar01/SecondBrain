@@ -191,3 +191,7 @@ uv run pytest
 ## Licencia
 
 [Apache 2.0](LICENSE).
+
+## Versión portable (Windows)
+
+`uv run python scripts/build_portable.py --zip` genera `dist/SecondBrain` (y un zip): Python propio, dependencias y lanzadores. Se copia a cualquier ruta o PC y se abre con `Iniciar.cmd`; los datos viven en su subcarpeta `data`. Las carpetas de tus proyectos no viajan: se registran de nuevo o se restaura una copia (`SecondBrain.cmd restore copia.zip --base <carpeta>`). Ver `LEEME.txt` dentro del paquete.

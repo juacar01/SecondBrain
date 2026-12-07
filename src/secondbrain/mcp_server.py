@@ -10,7 +10,7 @@ from typing import Any
 import anyio
 from fastmcp import FastMCP
 
-from secondbrain import __version__, contributions, documents, ops
+from secondbrain import __version__, contributions, documents, links, ops
 from secondbrain.files import check_root, read_node_content
 from secondbrain.models import EdgeIn, NodeIn
 from secondbrain.semantic import SemanticIndex
@@ -164,7 +164,24 @@ def build_mcp(store: Store, data_dir: Path, semantic: SemanticIndex | None = Non
     @mcp.tool
     def delete_project(name: str, force: bool = False) -> dict[str, Any]:
         """Quita un proyecto de SecondBrain sin tocar sus archivos. Pide confirmacion al usuario antes."""
-        return store.delete_project(name, force or contributions.saved_in_file(store, name))
+        result = store.delete_project(name, force or contributions.saved_in_file(store, name))
+        result["links_removed"] = links.forget_project(store, name)
+        return result
+
+    @mcp.tool
+    def link_projects(source: str, target: str, relation: str = "relacionado_con", note: str = "") -> dict[str, str]:
+        """Relaciona dos proyectos (source -relation-> target), p. ej. depende_de, comparte_datos_con, es_cliente_de."""
+        return links.link(store, source, target, relation, note, origin="ai")
+
+    @mcp.tool
+    def unlink_projects(source: str, target: str, relation: str = "") -> dict[str, Any]:
+        """Quita la relacion entre dos proyectos (todas las de ese par si no se indica la relacion)."""
+        return links.unlink(store, source, target, relation)
+
+    @mcp.tool
+    def list_project_links(project: str = "") -> list[dict[str, str]]:
+        """Relaciones entre proyectos: todas, o las de un proyecto (direction: out/in)."""
+        return links.list_links(store, project)
 
     @mcp.tool
     async def search(query: str, project: str | None = None, limit: int = 8) -> list[dict[str, Any]]:

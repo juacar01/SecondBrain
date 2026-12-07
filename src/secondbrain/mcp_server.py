@@ -132,7 +132,7 @@ def build_mcp(store: Store, data_dir: Path, semantic: SemanticIndex | None = Non
 
     @mcp.tool
     async def ingest_file(project: str, path: str = "", ocr: bool = False) -> dict[str, Any]:
-        """Convierte un documento (docx, xlsx, pdf, html, csv, txt, md) a texto buscable.
+        """Convierte un documento (docx, xlsx, pptx, epub, pdf, html, csv, txt, md) a texto buscable.
 
         path: ruta absoluta de un archivo de la carpeta del proyecto o de su inbox. Sin path, ingiere el inbox.
         Se conserva el original. Los PDF sin texto (escaneados) se avisan; con ocr=True se leen en CPU (unos

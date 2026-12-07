@@ -20,6 +20,7 @@ data/
   secondbrain.db        base SQLite (también en modo Docker: configuración, cola, fragmentos)
   documents/            originales y Markdown de los documentos ingeridos
   inbox/<proyecto>/     documentos pendientes de ingerir
+  jobs.json             cola de ingesta (se retoma al reiniciar)
   models/fastembed/     modelo de búsqueda
   backups/              copias (manuales y secondbrain-auto-*.zip)
   docker.json           credenciales de los contenedores (modo Docker; privado)

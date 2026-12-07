@@ -348,3 +348,30 @@ def test_borrar_documento(setup):
     for bad in (first["document"], "../../etc", ""):
         with pytest.raises(ValueError):
             documents.delete(store, data, "demo", bad)
+
+
+def make_pptx(path):
+    from pptx import Presentation
+
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[1])
+    slide.shapes.title.text = "Plan de lanzamiento"
+    slide.placeholders[1].text = "El hito final es el tres de marzo."
+    deck.save(str(path))
+
+
+def make_epub(path):
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("mimetype", "application/epub+zip")
+        archive.writestr("META-INF/container.xml", '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+        archive.writestr("content.opf", '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Libro de prueba</dc:title><dc:identifier id="id">x</dc:identifier></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>')
+        archive.writestr("c1.xhtml", '<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Capitulo uno</h1><p>El faro se apago a medianoche.</p></body></html>')
+
+
+def test_convierte_pptx_y_epub(tmp_path):
+    make_pptx(tmp_path / "d.pptx")
+    make_epub(tmp_path / "e.epub")
+    deck = converter.convert_file(tmp_path / "d.pptx")["markdown"]
+    assert "Plan de lanzamiento" in deck and "tres de marzo" in deck
+    book = converter.convert_file(tmp_path / "e.epub")["markdown"]
+    assert "Capitulo uno" in book and "faro" in book

@@ -4,7 +4,7 @@ SecondBrain convierte documentos a texto y los hace buscables, enlazados con su 
 
 ## Formatos
 
-`docx`, `xlsx`, `pdf`, `html`, `csv`, `txt`, `md` (hasta 50 MB). Imágenes (`png`, `jpg`, `tif`, `bmp`, `webp`) solo con OCR. Aún no: `pptx`, `epub`.
+`docx`, `xlsx`, `pptx`, `epub`, `pdf`, `html`, `csv`, `txt`, `md` (hasta 50 MB). Imágenes (`png`, `jpg`, `tif`, `bmp`, `webp`) solo con OCR.
 
 ## Ingerir
 
@@ -32,7 +32,7 @@ Lee con RapidOCR las páginas sin texto y las imágenes: ~3 s por página, sin G
 
 ## Desde la web
 
-Pestaña **Documentos**: sube un archivo (hasta 50 MB) y marca «Leer con OCR». Se guarda en el inbox y se ingiere en segundo plano, de uno en uno; la pestaña muestra el estado. La lista de trabajos vive en memoria: si reinicias el servicio, lo subido sigue en el inbox y `secondbrain ingest` lo ingiere.
+Pestaña **Documentos**: sube un archivo (hasta 50 MB) y marca «Leer con OCR». Se guarda en el inbox y se ingiere en segundo plano, de uno en uno; la pestaña muestra el estado. La cola se guarda en `<datos>/jobs.json`: si reinicias el servicio, lo que estaba en cola o a medias se repite y lo terminado sigue visible. Si el archivo ya no existe, el trabajo acaba en error.
 
 ## Copia de seguridad
 

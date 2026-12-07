@@ -26,6 +26,9 @@ Admiten `--project/-p nombre` (por defecto, el de la carpeta actual) y `--json`.
 | `path A B` | Camino más corto |
 | `explain X` | Qué es y relaciones |
 | `projects` | Lista proyectos y su última sincronización |
+| `link A B [-r relación] [--note]` | Relaciona dos proyectos (`A -relación-> B`) |
+| `unlink A B [-r relación]` | Quita la relación (todas las del par si no se indica) |
+| `links [--project X]` | Lista las relaciones entre proyectos |
 | `ingest [archivo] [--ocr]` | Ingiere un documento o el inbox |
 | `documents [--borrar doc:...]` | Lista o quita documentos |
 | `hook install\|uninstall\|status` | Hooks de git |

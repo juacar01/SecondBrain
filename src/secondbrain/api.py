@@ -16,7 +16,7 @@ from fastmcp import FastMCP
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from secondbrain import background, backup, documents, jobs, ops
+from secondbrain import background, backup, documents, jobs, links, ops
 from secondbrain.vault import backlog, notes
 from secondbrain.semantic import SemanticIndex
 from secondbrain.store import Store
@@ -155,6 +155,10 @@ def register(mcp: FastMCP, store: Store, data_dir: Path, semantic: SemanticIndex
     route("backup", make_backup)
     route("restore", restore)
     route("projects", projects)
+    route("links", lambda b: links.list_links(store, b.get("project", "")))
+    route("link", lambda b: links.link(store, b["source"], b["target"], b.get("relation") or "relacionado_con",
+                                       b.get("note", "")))
+    route("unlink", lambda b: links.unlink(store, b["source"], b["target"], b.get("relation", "")))
     route("resolve", resolve)
     route("query", query)
     route("sync", sync)

@@ -12,6 +12,9 @@
 | | `create_project` | `name`, `description`, `root_path` |
 | | `sync_project` | `name` |
 | | `delete_project` | `name`, `force` |
+| | `link_projects` | `source`, `target`, `relation=relacionado_con`, `note` |
+| | `unlink_projects` | `source`, `target`, `relation` |
+| | `list_project_links` | `project` |
 | Consulta | `search` | `query`, `project?`, `limit=8` |
 | | `find_symbols` | `query`, `project?`, `limit=15` |
 | | `get_node` | `project`, `node_id` |
@@ -37,7 +40,7 @@ Las respuestas devuelven fragmentos y referencias, no documentos enteros.
 
 ## API HTTP interna
 
-La usan la CLI y la web: `POST /api/<nombre>` con cuerpo JSON, en el mismo puerto. Rutas: `projects`, `query`, `sync`, `resolve`, `init`, `backup`, `restore`, `graph`, `top`, `list_notes`, `read_note`, `list_backlog`, `ingest`, `upload` (y las de gestión de documentos). **No es una API pública estable**: puede cambiar entre versiones; para integraciones usa MCP.
+La usan la CLI y la web: `POST /api/<nombre>` con cuerpo JSON, en el mismo puerto. Rutas: `projects`, `links`, `link`, `unlink`, `query`, `sync`, `resolve`, `init`, `backup`, `restore`, `graph`, `top`, `list_notes`, `read_note`, `list_backlog`, `ingest`, `upload` (y las de gestión de documentos). **No es una API pública estable**: puede cambiar entre versiones; para integraciones usa MCP.
 
 ## Procedencia de lo aportado
 

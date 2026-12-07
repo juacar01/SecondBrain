@@ -55,6 +55,18 @@ Nada es automático hasta que lo activas:
 
 Los nodos y relaciones que añaden las IA (`upsert_nodes`, `upsert_edges`) sobreviven a cada sincronización y se guardan además en `.SecondBrain/aportes.jsonl`. Al clonar el proyecto en otro equipo se recuperan de ahí. Si el archivo tiene líneas ilegibles (por ejemplo, un conflicto de Git) no se toca nada hasta corregirlo.
 
+## Relacionar proyectos
+
+Puedes decir que un proyecto depende de otro, comparte datos con él, etc.:
+
+```
+secondbrain link web api -r depende_de --note "usa su API REST"
+secondbrain links                    # todas (con --project web, las de ese proyecto)
+secondbrain unlink web api           # quita la relación (-r para una concreta)
+```
+
+Las IA lo hacen con `link_projects`, `unlink_projects` y `list_project_links`. Son relaciones **de proyecto a proyecto** (no de un nodo a otro) y se guardan en el almacén, no en `aportes.jsonl`. Entran en la copia de seguridad cuando los dos proyectos van en ella; al borrar un proyecto desaparecen sus relaciones.
+
 ## Borrar un proyecto
 
 Con la herramienta MCP `delete_project`: la IA debe pedirte confirmación antes. Quita el proyecto de SecondBrain y **no toca tus archivos**. Si el proyecto tiene aportes de IA que no están guardados en `aportes.jsonl`, hace falta `force`.

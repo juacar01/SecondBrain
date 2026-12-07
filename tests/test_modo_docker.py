@@ -93,6 +93,11 @@ def test_el_configurador_conserva_docker_y_lo_crea_solo(home, monkeypatch):
     from secondbrain import cli
     from secondbrain.store import docker_env
 
+    import sys
+    import types
+
+    for modulo in ("neo4j", "qdrant_client"):  # el extra puede no estar instalado (CI)
+        monkeypatch.setitem(sys.modules, modulo, types.ModuleType(modulo))
     pedidos = []
     monkeypatch.setattr(cli, "_ask", lambda question, default: "docker" if question.startswith("Almacen") else default)
     monkeypatch.setattr(docker_env, "container_state", lambda name: "")

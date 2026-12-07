@@ -92,13 +92,14 @@ async function refreshTab() {
   if (state.tab === "graph") await showTop();
   else if (state.tab === "notes") await loadNotes();
   else if (state.tab === "backlog") await loadBacklog();
+  else if (state.tab === "links") await loadLinks();
   else await loadDocuments();
 }
 
 function showTab(name) {
   state.tab = name;
   for (const button of document.querySelectorAll("#tabs button")) button.classList.toggle("on", button.dataset.tab === name);
-  for (const id of ["graph", "notes", "backlog", "documents"]) $("tab-" + id).hidden = id !== name;
+  for (const id of ["graph", "notes", "backlog", "documents", "links"]) $("tab-" + id).hidden = id !== name;
   guarded(refreshTab);
 }
 
@@ -358,6 +359,28 @@ async function loadDocuments() {
       ? "Para quitar un documento usa secondbrain documents --borrar, o las herramientas de tu IA."
       : "Este proyecto no tiene documentos ingeridos.";
   } catch (error) { body.replaceChildren(); $("docs-note").textContent = error.message; }
+}
+
+async function loadLinks() {
+  const body = $("links").tBodies[0];
+  $("links-note").textContent = "";
+  try {
+    const links = await api("links", { project: state.project });
+    body.replaceChildren(...links.map((x) => {
+      const other = x.direction === "out" ? x.target : x.source;
+      const open = h("a", { href: "#", text: other });
+      open.addEventListener("click", (event) => {
+        event.preventDefault();
+        $("project").value = other;
+        guarded(selectProject);
+      });
+      return h("tr", {}, h("td", { text: x.direction === "out" ? "→ hacia" : "← desde" }),
+        h("td", {}, open), h("td", { text: x.relation }), h("td", { text: x.note }));
+    }));
+    $("links-note").textContent = links.length
+      ? "Para crear o quitar relaciones usa secondbrain link / unlink, o tu IA."
+      : "Este proyecto no tiene relaciones con otros. Crea una con secondbrain link A B.";
+  } catch (error) { body.replaceChildren(); $("links-note").textContent = error.message; }
 }
 
 // ---- acciones -------------------------------------------------------------------
